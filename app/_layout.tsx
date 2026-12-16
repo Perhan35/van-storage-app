@@ -103,7 +103,15 @@ function HeaderRight() {
   const canRedoOutline = useAppStore((s) => s.outlineRedoStack.length > 0);
 
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", backgroundColor: "transparent" }}>
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        backgroundColor: palette.headerIconsBackground,
+        // Half of a 46px button (30px icon + Paper's padding): fully round ends.
+        borderRadius: 23,
+      }}
+    >
       {!editMode && (
         <HeaderIcon
           icon={seasonMode === "winter" ? "snowflake" : "weather-sunny"}

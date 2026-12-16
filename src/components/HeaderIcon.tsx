@@ -48,7 +48,7 @@ export function HeaderIcon({
       : tone === "success"
         ? palette.headerSuccess
         : tone === "accent"
-          ? palette.secondary // the app's coral CTA color, e.g. the add-item FAB
+          ? palette.headerAccent
           : tone === "utility"
             ? palette.headerUtility
             : tone === "outOfVan"

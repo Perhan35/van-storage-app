@@ -1,3 +1,4 @@
+import { Platform } from "react-native";
 import { MD3DarkTheme, MD3LightTheme } from "react-native-paper";
 
 export type Palette = {
@@ -51,6 +52,12 @@ export type Palette = {
   kitHome: string;
   kitAction: string;
   onKitAction: string;
+  // Backdrop behind the map header's right-hand icons. Only light mode on
+  // Android fills it in (see androidLightHeaderIcons).
+  headerIconsBackground: string;
+  // Edit-mode and outline toggles. Same coral as `secondary`, except on that
+  // backdrop, where coral is too pale.
+  headerAccent: string;
   onSurface: string;
   onSurfaceVariant: string;
   divider: string;
@@ -64,6 +71,24 @@ export type Palette = {
   editModeAccent: string;
   outline: string;
 };
+
+// Light mode's header icon colors are picked for hue and lean on the light glass
+// bubble iOS 26+ draws behind header buttons. Android draws nothing there, so
+// most landed straight on the blue bar at 1.0-1.9:1 and all but vanished. There
+// the app draws its own white bubble, with shades deep enough to clear 3:1 on
+// it. Ratios are against headerIconsBackground, not headerBackground.
+const androidLightHeaderIcons = {
+  headerIconsBackground: "#FFFFFF",
+  headerAccent: "#E64A19", // 3.92:1
+  headerActionTint: "#1F3F63", // 10.77:1
+  headerActionTintMuted: "#8A939C", // 3.12:1
+  headerOutOfVan: "#B26A00", // 4.24:1
+  headerSearch: "#00796B", // 5.32:1
+  headerUtility: "#616161", // 6.19:1
+  headerSeason: "#2F6FB5", // 5.17:1
+  headerDanger: "#D32F2F", // 4.98:1
+  headerSuccess: "#2E7D32", // 5.13:1
+} satisfies Partial<Palette>;
 
 export const lightPalette: Palette = {
   primary: "#4A90D9",
@@ -93,6 +118,9 @@ export const lightPalette: Palette = {
   // going closer to the bar's own tone is what makes it sit quietly.
   headerUtility: "#7a7a7a", // 2.00:1 — intentionally low, reads as quiet not disabled
   headerSeason: "#FFFFFF", // 3.34:1 — same white as the title
+  headerIconsBackground: "transparent",
+  headerAccent: "#FF8A65", // 1.44:1 — chosen for hue, not contrast
+  ...(Platform.OS === "android" ? androidLightHeaderIcons : null),
   kitVan: "#2F6FB5", // 5.17:1 on surface
   kitHome: "#B26A00", // 4.24:1 on surface
   kitAction: "#2F6FB5",
@@ -127,6 +155,8 @@ export const darkPalette: Palette = {
   headerSearch: "#26C6DA", // 8.68:1 — teal
   headerUtility: "#94A0AB", // 6.72:1 — cool steel-gray, reads as quiet not disabled
   headerSeason: "#E1F5FE", // 15.96:1 — icy white
+  headerIconsBackground: "transparent",
+  headerAccent: "#FF8A65",
   kitVan: "#5BA3E6", // 6.21:1 on surface
   kitHome: "#FFB74D", // 9.63:1 on surface
   kitAction: "#5BA3E6",
