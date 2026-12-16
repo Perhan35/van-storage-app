@@ -843,8 +843,8 @@ export default function VanMapScreen() {
         fabStyle={[
           tagFabStyle(palette.secondary),
           {
-            backgroundColor: palette.headerBackground,
-            shadowColor: palette.headerBackground,
+            backgroundColor: palette.fabBackground,
+            shadowColor: palette.fabBackground,
             shadowOpacity: 0.35,
             shadowOffset: { width: 0, height: 4 },
             shadowRadius: 8,

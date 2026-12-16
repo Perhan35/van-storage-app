@@ -7,6 +7,9 @@ export type Palette = {
   surface: string;
   surfaceVariant: string;
   headerBackground: string;
+  // The map's "+" button. Separate from headerBackground so the dark bar can go
+  // near-black without the button vanishing into the page.
+  fabBackground: string;
   // Header icons come in four states — headerTint (available),
   // headerTintMuted (unavailable), headerDanger and headerSuccess (the actions
   // that end an edit session) — each measured against headerBackground. How
@@ -74,6 +77,7 @@ export const lightPalette: Palette = {
   // sit near 1.5:1 here, so their hue, not their contrast, is what identifies
   // them. Deepening headerBackground is what would buy them room.
   headerBackground: "#4A90D9",
+  fabBackground: "#4A90D9",
   headerTint: "#FFFFFF", // 3.34:1
   headerTintMuted: "#1F3F63", // 3.22:1
   headerActionTint: "#463b0f", // 3.00:1 — warm cream, reads as a color, not white
@@ -111,17 +115,18 @@ export const darkPalette: Palette = {
   background: "#121212",
   surface: "#1E1E1E",
   surfaceVariant: "#2A2A2A",
-  headerBackground: "#15334E", // 13.00:1 against headerTint
+  headerBackground: "#0A1826", // near-black navy, 17.93:1 against headerTint
+  fabBackground: "#15334E",
   headerTint: "#FFFFFF",
-  headerTintMuted: "#8CA5BF", // 5.11:1
+  headerTintMuted: "#8CA5BF", // 7.04:1
   headerActionTint: "#FFFFFF", // same as headerTint — dark mode's white already reads as available
   headerActionTintMuted: "#8CA5BF", // same as headerTintMuted — already reads as unavailable
-  headerDanger: "#FF8A80", // 5.69:1
-  headerSuccess: "#A5D6A7", // 7.91:1
-  headerOutOfVan: "#F5A623", // 6.41:1 — warm gold
-  headerSearch: "#26C6DA", // 6.30:1 — teal
-  headerUtility: "#94A0AB", // 4.88:1 — cool steel-gray, reads as quiet not disabled
-  headerSeason: "#E1F5FE", // 11.57:1 — icy white
+  headerDanger: "#FF8A80", // 7.85:1
+  headerSuccess: "#A5D6A7", // 10.91:1
+  headerOutOfVan: "#F5A623", // 8.84:1 — warm gold
+  headerSearch: "#26C6DA", // 8.68:1 — teal
+  headerUtility: "#94A0AB", // 6.72:1 — cool steel-gray, reads as quiet not disabled
+  headerSeason: "#E1F5FE", // 15.96:1 — icy white
   kitVan: "#5BA3E6", // 6.21:1 on surface
   kitHome: "#FFB74D", // 9.63:1 on surface
   kitAction: "#5BA3E6",

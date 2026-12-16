@@ -228,6 +228,11 @@ export default function RootLayout() {
         <Stack
           screenOptions={{
             headerStyle: { backgroundColor: palette.headerBackground },
+            // iOS 26+ draws header buttons inside a glass bubble, styled from
+            // the navigation theme — always light here, since the app doesn't
+            // provide one. That put the dark palette's pale icons on a
+            // whitish bubble, so follow the app's own theme instead.
+            headerUserInterfaceStyle: isDark ? "dark" : "light",
             headerTintColor: palette.headerTint,
             headerTitleStyle: { fontWeight: "bold" },
             headerBackButtonDisplayMode: "minimal",

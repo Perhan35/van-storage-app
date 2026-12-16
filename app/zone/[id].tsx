@@ -359,6 +359,9 @@ export default function ZoneDetailScreen() {
     navigation.setOptions({
       title: zone.name,
       headerStyle: { backgroundColor: zone.color },
+      // This bar is the zone's color in both themes, so it opts out of the
+      // root layout's dark glass, which would swallow black icons.
+      headerUserInterfaceStyle: "light",
       headerTintColor: zoneHeaderTint,
       // On iOS the custom headerTitle is handed to UIKit as the nav bar's
       // `titleView`, which is always centered — `headerTitleAlign` is a
