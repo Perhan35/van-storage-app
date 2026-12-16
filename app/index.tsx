@@ -637,8 +637,10 @@ export default function VanMapScreen() {
   // later instead.
   useEffect(() => {
     if (!initialized || expirationAlertShown) return;
-    setExpirationAlertShown(true);
     const handle = requestIdleCallback(() => {
+      // Set from inside the callback: the flag is a dependency of this effect,
+      // so setting it before would run the cleanup below and cancel the check.
+      setExpirationAlertShown(true);
       listItemsWithExpiration().then((items) => {
         const hasUrgent = items.some(
           (item) => getExpirationStatus(item.expiration_date as string, item.reminder_days) !== "ok"

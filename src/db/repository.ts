@@ -567,17 +567,22 @@ export function searchWantedItems(query: string): Promise<WantedItem[]> {
   });
 }
 
-export type ItemWithExpiration = Item & { zone_name: string; location_name: string };
+export type ItemWithExpiration = Item & {
+  zone_name: string;
+  location_id: string;
+  location_name: string;
+  location_icon: string;
+};
 
 export function listItemsWithExpiration(): Promise<ItemWithExpiration[]> {
   return withDb((db) =>
     db.getAllAsync<ItemWithExpiration>(
-      `SELECT i.*, z.name as zone_name, l.name as location_name
+      `SELECT i.*, z.name as zone_name, l.id as location_id, l.name as location_name, l.icon as location_icon
        FROM items i
        JOIN zones z ON i.zone_id = z.id
        JOIN locations l ON z.location_id = l.id
        WHERE i.expiration_date IS NOT NULL
-       ORDER BY i.expiration_date ASC`
+       ORDER BY l.sort_order, i.expiration_date ASC`
     )
   );
 }
