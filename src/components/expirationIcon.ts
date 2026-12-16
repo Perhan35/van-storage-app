@@ -7,6 +7,6 @@ export function expirationIconName(status: ExpirationStatus): string {
 
 export function expirationIconColor(status: ExpirationStatus, palette: Palette): string {
   if (status === "expired") return palette.danger;
-  if (status === "soon") return palette.warningOn;
+  if (status === "soon") return palette.expiringSoon;
   return palette.onSurfaceVariant;
 }

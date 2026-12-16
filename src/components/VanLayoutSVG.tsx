@@ -9,6 +9,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { LocationOutline } from "./LocationOutline";
 import { ZoneOverlay, StaticZoneOverlay } from "./ZoneOverlay";
+import { ZoneRect, zonesOnTop } from "./zoneLabelLayout";
 import { ZoneEditOverlay } from "./ZoneEditOverlay";
 import { OutlineEditOverlay } from "./OutlineEditOverlay";
 import { InscriptionEditOverlay } from "./InscriptionEditOverlay";
@@ -35,6 +36,9 @@ import {
 const INSCRIPTION_SIDES: LabelSide[] = ["front", "rear", "left", "right"];
 // Read-mode inscription color (unchanged from the original hard-coded labels).
 const INSCRIPTION_COLOR = "#78909C";
+
+// Shared, so zones with nothing on top keep a stable (memo-friendly) prop.
+const NO_COVERS: ZoneRect[] = [];
 
 // SVG anchor + rotation for each side's inscription. left/right read vertically.
 function sideAnchor(side: LabelSide, canvasW: number, canvasH: number) {
@@ -419,6 +423,10 @@ export function VanLayoutSVG({ onZonePress, onEditInscription }: Props) {
     return map;
   }, [zones]);
 
+  // What's drawn over each zone, so its badge and name stay in the visible part.
+  const coversByZoneId = useMemo(() => zonesOnTop(zones), [zones]);
+  const coversOf = (zoneId: string) => coversByZoneId.get(zoneId) ?? NO_COVERS;
+
   // Live outline points show through the drawn line while a handle is dragged;
   // the committed outline drives everything else.
   const renderOutline: Outline = outlineDraft
@@ -490,7 +498,7 @@ export function VanLayoutSVG({ onZonePress, onEditInscription }: Props) {
     <>
       {svgBackdrop}
       {zones.map((zone) => (
-        <StaticZoneOverlay key={zone.id} zone={zone} editing={cover.wasEditing} />
+        <StaticZoneOverlay key={zone.id} zone={zone} covers={coversOf(zone.id)} editing={cover.wasEditing} />
       ))}
     </>
   ) : null;
@@ -506,6 +514,7 @@ export function VanLayoutSVG({ onZonePress, onEditInscription }: Props) {
           dimmed={
             highlightedZoneId !== null && highlightedZoneId !== zone.id
           }
+          covers={coversOf(zone.id)}
           editing={zoneEditActive}
         />
       ))}
@@ -552,7 +561,7 @@ export function VanLayoutSVG({ onZonePress, onEditInscription }: Props) {
       <Svg viewBox={sharpViewBox} style={StyleSheet.absoluteFill}>
         {svgBackdrop}
         {zones.map((zone) => (
-          <StaticZoneOverlay key={zone.id} zone={zone} editing={zoneEditActive} />
+          <StaticZoneOverlay key={zone.id} zone={zone} covers={coversOf(zone.id)} editing={zoneEditActive} />
         ))}
       </Svg>,
       sharpViewport

@@ -9,6 +9,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { ItemCountBadge } from "./ItemCountBadge";
 import { ZoneWithCount } from "../db/database";
+import { ZoneLabelLayout, ZoneRect, zoneLabelLayout } from "./zoneLabelLayout";
 import { DEFAULT_FILL_OPACITY } from "../db/repository";
 import { DEFAULT_ZONE_COLOR, getReadableTextColor } from "../utils/color";
 import { useAppTheme } from "../theme/useAppTheme";
@@ -18,112 +19,12 @@ const AnimatedRect = Animated.createAnimatedComponent(Rect);
 
 // Fallback for zones with a missing/empty color; react-native-svg rejects "".
 
-const FONT_SIZES = [11, 10, 9, 8] as const;
-const CHAR_WIDTH_RATIO = 0.58;
-const LINE_HEIGHT_RATIO = 1.18;
-
-type FitResult = {
-  lines: string[];
-  fontSize: number;
-  lineHeight: number;
-};
-
-function tryWrapNoBreak(text: string, maxChars: number): string[] | null {
-  const words = text.split(/\s+/);
-  const lines: string[] = [];
-  let current = "";
-  for (const word of words) {
-    if (word.length > maxChars) return null;
-    const test = current ? `${current} ${word}` : word;
-    if (test.length <= maxChars) {
-      current = test;
-    } else {
-      lines.push(current);
-      current = word;
-    }
-  }
-  if (current) lines.push(current);
-  return lines;
-}
-
-function wrapWithTruncate(
-  text: string,
-  maxChars: number,
-  maxLines: number
-): string[] {
-  const words = text.split(/\s+/);
-  const lines: string[] = [];
-  let current = "";
-  const flush = () => {
-    if (current) {
-      lines.push(current);
-      current = "";
-    }
-  };
-  for (const word of words) {
-    if (word.length > maxChars) {
-      flush();
-      let rest = word;
-      while (rest.length > maxChars) {
-        lines.push(rest.slice(0, maxChars));
-        rest = rest.slice(maxChars);
-      }
-      current = rest;
-      continue;
-    }
-    const test = current ? `${current} ${word}` : word;
-    if (test.length <= maxChars) {
-      current = test;
-    } else {
-      flush();
-      current = word;
-    }
-  }
-  flush();
-  if (lines.length > maxLines) {
-    const truncated = lines.slice(0, maxLines);
-    const last = truncated[maxLines - 1];
-    truncated[maxLines - 1] =
-      last.length > maxChars - 1
-        ? last.slice(0, Math.max(maxChars - 1, 1)) + "…"
-        : last + "…";
-    return truncated;
-  }
-  return lines;
-}
-
-function fitText(
-  text: string,
-  maxWidth: number,
-  maxHeight: number
-): FitResult {
-  for (const fontSize of FONT_SIZES) {
-    const charWidth = fontSize * CHAR_WIDTH_RATIO;
-    const lineHeight = fontSize * LINE_HEIGHT_RATIO;
-    const maxChars = Math.floor(maxWidth / charWidth);
-    const maxLines = Math.max(Math.floor(maxHeight / lineHeight), 1);
-    if (maxChars < 2) continue;
-    const lines = tryWrapNoBreak(text, maxChars);
-    if (lines && lines.length <= maxLines) {
-      return { lines, fontSize, lineHeight };
-    }
-  }
-  const fontSize = FONT_SIZES[FONT_SIZES.length - 1];
-  const charWidth = fontSize * CHAR_WIDTH_RATIO;
-  const lineHeight = fontSize * LINE_HEIGHT_RATIO;
-  const maxChars = Math.max(Math.floor(maxWidth / charWidth), 2);
-  const maxLines = Math.max(Math.floor(maxHeight / lineHeight), 1);
-  return {
-    lines: wrapWithTruncate(text, maxChars, maxLines),
-    fontSize,
-    lineHeight,
-  };
-}
-
 type Props = {
   zone: ZoneWithCount;
   highlighted: boolean;
   dimmed: boolean;
+  // Zones drawn over this one (see zonesOnTop); the label steps around them.
+  covers: ZoneRect[];
   // Zone editing: draw the dashed "editable" outline (see EditDashOutline).
   editing?: boolean;
 };
@@ -150,88 +51,6 @@ function EditDashOutline({ geometry, color }: { geometry: ZoneWithCount["geometr
       strokeDasharray="6 6"
     />
   );
-}
-
-type ZoneLabelLayout = {
-  lines: string[];
-  fontSize: number;
-  lineHeight: number;
-  textCx: number;
-  textCy: number;
-  firstBaselineY: number;
-  rotation: number;
-  badgeCx: number;
-  badgeCy: number;
-};
-
-// Where the name and the item-count badge go inside a zone. Pure, so the
-// animated zone and the still one (StaticZoneOverlay) lay out identically.
-function zoneLabelLayout(zone: ZoneWithCount): ZoneLabelLayout {
-  const { x, y, w, h } = zone.geometry;
-  const cx = x + w / 2;
-  const cy = y + h / 2;
-
-  // Badge: small, hugging the top-right corner.
-  const count = zone.item_count;
-  const badgeRadius = count >= 100 ? 11 : count >= 10 ? 9 : 7.5;
-  const badgeMargin = 2;
-  const badgeCx = x + w - badgeRadius - badgeMargin;
-  const badgeCy = y + badgeRadius + badgeMargin;
-  const badgeFootprint = count > 0 ? badgeRadius * 2 + badgeMargin : 0;
-
-  // Hybrid orientation: rotate 90° (reading bottom-to-top) when the zone is
-  // clearly portrait. Threshold avoids flipping near-square zones.
-  const useVertical = h > w * 1.3;
-
-  const padX = 5;
-  const padY = 5;
-
-  let textMaxWidth: number;
-  let textMaxHeight: number;
-  let textCx: number;
-  let textCy: number;
-  let rotation = 0;
-
-  if (useVertical) {
-    // After -90° rotation, the reading axis follows the zone height.
-    // Reserve a notch at the "top end" of the reading direction (zone top)
-    // so the label clears the badge corner.
-    textMaxWidth = h - padY * 2 - badgeFootprint;
-    textMaxHeight = w - padX * 2;
-    rotation = -90;
-    // Shift the center down by half the reserved notch so the rotated text
-    // sits below the badge instead of being globally centered.
-    textCx = cx;
-    textCy = cy + badgeFootprint / 2;
-  } else {
-    // Horizontal: reserve on the right for the badge.
-    const leftEdge = x + padX;
-    const rightEdge = x + w - padX - badgeFootprint;
-    textMaxWidth = Math.max(rightEdge - leftEdge, 16);
-    textMaxHeight = h - padY * 2;
-    textCx = (leftEdge + rightEdge) / 2;
-    textCy = cy;
-  }
-
-  const { lines, fontSize, lineHeight } = fitText(zone.name, textMaxWidth, textMaxHeight);
-
-  // Center the multi-line block on (textCx, textCy). For SVG text the y
-  // coordinate is the baseline of the first line.
-  const textBlockHeight = lines.length * lineHeight;
-  const firstBaselineY =
-    textCy - textBlockHeight / 2 + fontSize * 0.85;
-
-  return {
-    lines,
-    fontSize,
-    lineHeight,
-    textCx,
-    textCy,
-    firstBaselineY,
-    rotation,
-    badgeCx,
-    badgeCy,
-  };
 }
 
 function ZoneLabel({
@@ -270,7 +89,7 @@ function ZoneLabel({
   );
 }
 
-function ZoneOverlayInner({ zone, highlighted, dimmed, editing }: Props) {
+function ZoneOverlayInner({ zone, highlighted, dimmed, covers, editing }: Props) {
   const { isDark } = useAppTheme();
   const { x, y, w, h } = zone.geometry;
 
@@ -329,8 +148,8 @@ function ZoneOverlayInner({ zone, highlighted, dimmed, editing }: Props) {
   // where the zone's name/size/count haven't actually changed (see the
   // React.memo below).
   const label = useMemo(
-    () => zoneLabelLayout(zone),
-    [zone.name, x, y, w, h, zone.item_count]
+    () => zoneLabelLayout(zone, covers),
+    [zone.name, x, y, w, h, zone.item_count, covers]
   );
   const textColor = getReadableTextColor(
     zoneColor,
@@ -381,9 +200,11 @@ export const ZoneOverlay = React.memo(ZoneOverlayInner);
 // transitions on every frame — made entering edit mode visibly slow.
 function StaticZoneOverlayInner({
   zone,
+  covers,
   editing,
 }: {
   zone: ZoneWithCount;
+  covers: ZoneRect[];
   editing?: boolean;
 }) {
   const { isDark } = useAppTheme();
@@ -391,8 +212,8 @@ function StaticZoneOverlayInner({
   const zoneColor = zone.color || DEFAULT_ZONE_COLOR;
   const restOpacity = zone.fill_opacity ?? DEFAULT_FILL_OPACITY;
   const label = useMemo(
-    () => zoneLabelLayout(zone),
-    [zone.name, x, y, w, h, zone.item_count]
+    () => zoneLabelLayout(zone, covers),
+    [zone.name, x, y, w, h, zone.item_count, covers]
   );
   const textColor = getReadableTextColor(
     zoneColor,

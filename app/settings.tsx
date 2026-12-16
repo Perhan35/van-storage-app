@@ -19,6 +19,7 @@ import { useAppStore, ThemeMode, SeasonMode } from "../src/store/useAppStore";
 import { useTranslation } from "react-i18next";
 import { APP_LANGUAGES, LANGUAGE_LABELS, LanguagePreference } from "../src/i18n";
 import { useAppTheme } from "../src/theme/useAppTheme";
+import { MenuHeaderPreview, ZoneColorPreview } from "../src/components/AppearancePreviews";
 import { ContextMenu } from "../src/components/ContextMenu";
 import { SeasonChangeoverDialog } from "../src/components/dialogs/SeasonChangeoverDialog";
 import { ExpirationOverviewDialog } from "../src/components/dialogs/ExpirationOverviewDialog";
@@ -643,13 +644,25 @@ export default function SettingsScreen() {
             ]}
           />
           <View style={[styles.switchRow, styles.switchRowSpaced]}>
-            <Text variant="bodyMedium">{t("settings.menu_header_label")}</Text>
+            <Text variant="bodyMedium" style={styles.switchLabel}>
+              {t("settings.menu_header_label")}
+            </Text>
             <Switch value={showMenuHeader} onValueChange={setShowMenuHeader} />
           </View>
+          <Text variant="bodySmall" style={{ color: palette.onSurfaceVariant }}>
+            {t("settings.menu_header_hint")}
+          </Text>
+          <MenuHeaderPreview showHeader={showMenuHeader} />
           <View style={[styles.switchRow, styles.switchRowSpaced]}>
-            <Text variant="bodyMedium">{t("settings.zone_color_full_screen_label")}</Text>
+            <Text variant="bodyMedium" style={styles.switchLabel}>
+              {t("settings.zone_color_full_screen_label")}
+            </Text>
             <Switch value={zoneColorFullScreen} onValueChange={setZoneColorFullScreen} />
           </View>
+          <Text variant="bodySmall" style={{ color: palette.onSurfaceVariant }}>
+            {t("settings.zone_color_full_screen_hint")}
+          </Text>
+          <ZoneColorPreview fullScreen={zoneColorFullScreen} />
         </View>
         <Divider />
         <View style={styles.section}>

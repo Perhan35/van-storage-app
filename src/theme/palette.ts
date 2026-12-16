@@ -55,6 +55,9 @@ export type Palette = {
   success: string;
   warningSurface: string;
   warningOn: string;
+  // "Expiring soon" icons, headings and dates. Separate from warningOn, whose
+  // light-mode shade is dark enough to be mistaken for `danger` (expired).
+  expiringSoon: string;
   editModeAccent: string;
   outline: string;
 };
@@ -97,6 +100,7 @@ export const lightPalette: Palette = {
   success: "#2E7D32",
   warningSurface: "#FFF3E0",
   warningOn: "#E65100",
+  expiringSoon: "#F57C00", // 2.70:1 on surface — chosen for hue, not contrast
   editModeAccent: "#FFD54F",
   outline: "#333333",
 };
@@ -129,6 +133,7 @@ export const darkPalette: Palette = {
   success: "#66BB6A",
   warningSurface: "#3A2A18",
   warningOn: "#FFB74D",
+  expiringSoon: "#FFB74D",
   editModeAccent: "#FFD54F",
   outline: "#666666",
 };
