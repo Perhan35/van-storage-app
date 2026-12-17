@@ -7,7 +7,7 @@ import { Button, Divider, SegmentedButtons, Text } from "react-native-paper";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "../src/store/useAppStore";
 import { getOutOfVanItems, getAllOutOfVanItems, OutOfVanItem } from "../src/db/repository";
-import { Season } from "../src/db/database";
+import { ItemInput, Season } from "../src/db/database";
 import { useTranslation } from "react-i18next";
 import { useAppTheme } from "../src/theme/useAppTheme";
 import { OutOfVanRow } from "../src/components/OutOfVanRow";
@@ -220,15 +220,9 @@ export default function OutOfVanScreen() {
     else swipeableRefs.current.delete(itemId);
   }, []);
 
-  const handleSaveEdit = async (
-    name: string,
-    notes: string,
-    season: Season,
-    expirationDate: string | null,
-    reminderDays: number
-  ) => {
+  const handleSaveEdit = async (input: ItemInput) => {
     if (!editingItem) return;
-    await updateItem(editingItem.id, name, notes, season, expirationDate, reminderDays);
+    await updateItem(editingItem.id, input);
     setEditingItem(null);
     await load();
   };

@@ -11,6 +11,7 @@ type Tone =
   | "outOfVan"
   | "search"
   | "season"
+  | "shopping"
   | "action";
 
 type Props = {
@@ -57,9 +58,11 @@ export function HeaderIcon({
                 ? palette.headerSearch
                 : tone === "season"
                   ? palette.headerSeason
-                  : tone === "action"
-                    ? palette.headerActionTint // undo/redo — distinct from headerTint, which also drives the title text
-                    : palette.headerTint;
+                  : tone === "shopping"
+                    ? palette.headerShopping
+                    : tone === "action"
+                      ? palette.headerActionTint // undo/redo — distinct from headerTint, which also drives the title text
+                      : palette.headerTint;
 
   // "action" (undo/redo) is the only tone that's ever actually disabled today,
   // so it's the only one with a dedicated muted color; everything else still

@@ -12,7 +12,7 @@ type Props = {
   zone: Zone | null;
   visible: boolean;
   onCancel: () => void;
-  onSave: (name: string, color: string, fillOpacity: number, checklist: boolean) => void;
+  onSave: (name: string, color: string, fillOpacity: number, checklist: boolean, shopUnchecked: boolean) => void;
   onDelete: () => void;
 };
 
@@ -28,6 +28,7 @@ export function EditZoneDialog({
   const [color, setColor] = useState("#4A90D9");
   const [fillOpacity, setFillOpacity] = useState(DEFAULT_FILL_OPACITY);
   const [checklist, setChecklist] = useState(false);
+  const [shopUnchecked, setShopUnchecked] = useState(false);
   const nameSelection = useTextSelectionFix();
 
   useEffect(() => {
@@ -36,6 +37,7 @@ export function EditZoneDialog({
       setColor(zone.color);
       setFillOpacity(zone.fill_opacity ?? DEFAULT_FILL_OPACITY);
       setChecklist(!!zone.checklist);
+      setShopUnchecked(!!zone.shop_unchecked);
       nameSelection.resetSelection();
     }
   }, [zone, visible]);
@@ -43,7 +45,7 @@ export function EditZoneDialog({
   const handleSave = () => {
     const trimmed = name.trim();
     if (!trimmed) return;
-    onSave(trimmed, color, fillOpacity, checklist);
+    onSave(trimmed, color, fillOpacity, checklist, checklist && shopUnchecked);
   };
 
   return (
@@ -93,6 +95,15 @@ export function EditZoneDialog({
             style={styles.checklistItem}
             mode="android"
           />
+          {checklist && (
+            <Checkbox.Item
+              label={t("zone.shop_unchecked")}
+              status={shopUnchecked ? "checked" : "unchecked"}
+              onPress={() => setShopUnchecked((v) => !v)}
+              style={styles.shopItem}
+              mode="android"
+            />
+          )}
         </Dialog.Content>
         <Dialog.Actions>
           <Button textColor="#D32F2F" onPress={onDelete}>
@@ -119,4 +130,6 @@ const styles = StyleSheet.create({
   },
   opacityHint: { color: "#999" },
   checklistItem: { paddingHorizontal: 0, marginTop: 8 },
+  // Indented: an option of the checklist above it.
+  shopItem: { paddingLeft: 16, paddingRight: 0 },
 });

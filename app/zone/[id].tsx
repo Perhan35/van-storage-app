@@ -23,7 +23,7 @@ import {
 } from "react-native-paper";
 import { useAppStore } from "../../src/store/useAppStore";
 import { listItemsForZone } from "../../src/db/repository";
-import { Item } from "../../src/db/database";
+import { Item, ItemInput } from "../../src/db/database";
 import { DEFAULT_LOCATION_ICON } from "../../src/db/templates";
 import { useTranslation } from "react-i18next";
 import { useAppTheme } from "../../src/theme/useAppTheme";
@@ -31,7 +31,7 @@ import { getReadableTextColor } from "../../src/utils/color";
 import { EditItemDialog } from "../../src/components/dialogs/EditItemDialog";
 import { EditZoneDialog } from "../../src/components/dialogs/EditZoneDialog";
 import { AddItemDialog } from "../../src/components/dialogs/AddItemDialog";
-import { Season } from "../../src/db/database";
+import { QuantityDialog } from "../../src/components/dialogs/QuantityDialog";
 import { ItemRow } from "../../src/components/ItemRow";
 import { plusIcon, tagFabStyle } from "../../src/components/AddFab";
 import { ContextMenu } from "../../src/components/ContextMenu";
@@ -47,6 +47,7 @@ import {
   isRoot,
   parentOptions,
 } from "../../src/utils/itemTree";
+import { shopReason, shopReasonText } from "../../src/utils/shopping";
 import { loadExpandedItemIds, saveExpandedItemIds } from "../../src/utils/expandedItems";
 
 // How long a freshly-checked item stays put before sliding to the bottom.
@@ -104,6 +105,8 @@ export default function ZoneDetailScreen() {
   const setItemParent = useAppStore((s) => s.setItemParent);
   const setItemOutOfVan = useAppStore((s) => s.setItemOutOfVan);
   const setItemChecked = useAppStore((s) => s.setItemChecked);
+  const setItemQuantity = useAppStore((s) => s.setItemQuantity);
+  const setItemToBuy = useAppStore((s) => s.setItemToBuy);
   const resetChecklist = useAppStore((s) => s.resetChecklist);
   const updateZone = useAppStore((s) => s.updateZone);
   const deleteZone = useAppStore((s) => s.deleteZone);
@@ -121,6 +124,8 @@ export default function ZoneDetailScreen() {
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const [expandedLoaded, setExpandedLoaded] = useState(false);
   const [editingItem, setEditingItem] = useState<Item | null>(null);
+  // By id: the dialog edits the item live, so it has to follow the list.
+  const [quantityItemId, setQuantityItemId] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ item: Item; x: number; y: number } | null>(null);
   const [movingItem, setMovingItem] = useState<Item | null>(null);
   const [zoneEditVisible, setZoneEditVisible] = useState(false);
@@ -453,15 +458,11 @@ export default function ZoneDetailScreen() {
   };
 
   const handleCreateItem = async (
-    name: string,
-    notes: string,
-    season: Season,
     targetZoneId: string,
-    expirationDate: string | null,
-    reminderDays: number,
+    input: ItemInput,
     parentId: string | null
   ) => {
-    await addItem(name, targetZoneId, notes, season, expirationDate, reminderDays, parentId);
+    await addItem(targetZoneId, input, parentId);
     setAddItemVisible(false);
     // Open the group it went into, so the new item shows up.
     revealItems([parentId]);
@@ -513,16 +514,9 @@ export default function ZoneDetailScreen() {
     await loadItems();
   };
 
-  const handleSaveEdit = async (
-    name: string,
-    notes: string,
-    season: Season,
-    expirationDate: string | null,
-    reminderDays: number,
-    parentId?: string | null
-  ) => {
+  const handleSaveEdit = async (input: ItemInput, parentId?: string | null) => {
     if (!editingItem) return;
-    await updateItem(editingItem.id, name, notes, season, expirationDate, reminderDays);
+    await updateItem(editingItem.id, input);
     if (parentId !== undefined && parentId !== editingItem.parent_id) {
       await setItemParent(editingItem.id, parentId);
       revealItems([parentId]);
@@ -618,6 +612,30 @@ export default function ZoneDetailScreen() {
     [zone?.checklist, clearPendingMove, holdInPlace, setItemChecked, loadItems]
   );
 
+  // Shown at once, saved behind: holding the list back for a reload on every
+  // tap of − / + would make it lag. A failed save puts the stored value back.
+  const patchItem = async (itemId: string, patch: Partial<Item>, save: () => Promise<void>) => {
+    setItems((prev) => prev.map((it) => (it.id === itemId ? { ...it, ...patch } : it)));
+    try {
+      await save();
+    } catch (e) {
+      console.warn("Saving the item failed", e);
+      await loadItems();
+    }
+  };
+
+  const handleChangeQuantity = (item: Item, quantity: number) =>
+    patchItem(item.id, { quantity }, () => setItemQuantity(item.id, quantity));
+
+  const handleToggleToBuy = (item: Item) =>
+    patchItem(item.id, { to_buy: item.to_buy ? 0 : 1 }, () =>
+      setItemToBuy(item.id, !item.to_buy)
+    );
+
+  const handleOpenQuantity = useCallback((item: Item) => {
+    setQuantityItemId(item.id);
+  }, []);
+
   const handlePressItem = useCallback((item: Item) => {
     setEditingItem(item);
   }, []);
@@ -639,10 +657,11 @@ export default function ZoneDetailScreen() {
     name: string,
     color: string,
     fillOpacity: number,
-    checklist: boolean
+    checklist: boolean,
+    shopUnchecked: boolean
   ) => {
     if (!id) return;
-    await updateZone(id, name, color, fillOpacity, checklist);
+    await updateZone(id, name, color, fillOpacity, checklist, shopUnchecked);
     setZoneEditVisible(false);
   };
 
@@ -726,6 +745,8 @@ export default function ZoneDetailScreen() {
               </View>
             );
           }
+          const reason = shopReason(item.item, zone, item.contentCount > 0);
+          const reasonText = reason && shopReasonText(reason, item.item.quantity);
           return (
             <ItemRow
               item={item.item}
@@ -741,6 +762,8 @@ export default function ZoneDetailScreen() {
               onToggleOutOfVan={handleToggleOutOfVan}
               onPressItem={handlePressItem}
               onOpenMenu={handleOpenItemMenu}
+              shoppingNote={reasonText ? t(reasonText.key, { count: reasonText.count }) : null}
+              onOpenQuantity={handleOpenQuantity}
               onSwipeableRef={handleSwipeableRef}
             />
           );
@@ -826,6 +849,11 @@ export default function ZoneDetailScreen() {
                   onPress: () => handleToggleOutOfVan(menu.item),
                 },
                 {
+                  icon: menu.item.to_buy ? "cart-off" : "cart-plus",
+                  label: menu.item.to_buy ? t("zone.to_buy_off") : t("zone.to_buy"),
+                  onPress: () => handleToggleToBuy(menu.item),
+                },
+                {
                   icon: "delete-outline",
                   label: t("zone.delete"),
                   tone: "danger",
@@ -880,6 +908,13 @@ export default function ZoneDetailScreen() {
         }
         onCancel={() => setEditingItem(null)}
         onSave={handleSaveEdit}
+      />
+
+      <QuantityDialog
+        item={(quantityItemId && tree.byId.get(quantityItemId)) || null}
+        onChangeQuantity={handleChangeQuantity}
+        onToggleToBuy={handleToggleToBuy}
+        onDismiss={() => setQuantityItemId(null)}
       />
 
       <EditZoneDialog

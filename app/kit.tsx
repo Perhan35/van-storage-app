@@ -37,6 +37,7 @@ export default function KitScreen() {
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ season?: string; highlightWantedId?: string }>();
   const seasonMode = useAppStore((s) => s.seasonMode);
+  const setActiveLocation = useAppStore((s) => s.setActiveLocation);
   const locations = useAppStore((s) => s.locations);
   // Frozen at mount, like search and the out-of-van screen: opened from a
   // location, the kit covers that location only; opened from the
@@ -178,7 +179,12 @@ export default function KitScreen() {
   const placeOf = (item: KitItem) =>
     showLocationNames ? `${item.location_name} · ${item.zone_name}` : item.zone_name;
 
-  const openItem = (item: KitItem) => {
+  const openItem = async (item: KitItem) => {
+    // The zone screen only knows the active location's zones. The overview
+    // stays underneath, so going back lands where the user came from.
+    if (item.location_id !== useAppStore.getState().activeLocationId) {
+      await setActiveLocation(item.location_id, { keepOverviewMode: true });
+    }
     router.push(`/zone/${item.zone_id}?highlightItemId=${item.id}`);
   };
 
@@ -206,9 +212,16 @@ export default function KitScreen() {
     ]);
   };
 
-  const handleFulfill = (item: WantedItem, zoneId: string, outOfVan: boolean) => {
+  const handleFulfill = (
+    item: WantedItem,
+    zoneId: string,
+    outOfVan: boolean,
+    quantity: number
+  ) => {
     setFulfilling(null);
-    run(() => fulfillWantedItem(item.id, zoneId, outOfVan));
+    run(async () => {
+      await fulfillWantedItem(item, zoneId, outOfVan, quantity);
+    });
   };
 
   const toggleFilter = (group: Group) => setFilter((f) => (f === group ? null : group));

@@ -17,7 +17,7 @@ import { useTranslation } from "react-i18next";
 import { useAppTheme } from "../src/theme/useAppTheme";
 import { SearchResultRow } from "../src/components/SearchResultRow";
 import { EditItemDialog } from "../src/components/dialogs/EditItemDialog";
-import { Season, WantedItem } from "../src/db/database";
+import { ItemInput, WantedItem } from "../src/db/database";
 
 type SearchResult = SearchResultItem;
 
@@ -204,15 +204,9 @@ export default function SearchScreen() {
     else swipeableRefs.current.delete(itemId);
   }, []);
 
-  const handleSaveEdit = async (
-    name: string,
-    notes: string,
-    season: Season,
-    expirationDate: string | null,
-    reminderDays: number
-  ) => {
+  const handleSaveEdit = async (input: ItemInput) => {
     if (!editingItem) return;
-    await updateItem(editingItem.id, name, notes, season, expirationDate, reminderDays);
+    await updateItem(editingItem.id, input);
     setEditingItem(null);
     if (query.trim().length > 0) await runSearch(query.trim());
   };

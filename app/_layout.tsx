@@ -1,7 +1,7 @@
 import React, { useEffect } from "react";
 import { View, StyleSheet, Text, Pressable, useColorScheme, LogBox } from "react-native";
 import { Stack, useRouter } from "expo-router";
-import { PaperProvider } from "react-native-paper";
+import { Badge, PaperProvider } from "react-native-paper";
 import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -13,6 +13,7 @@ import { configureNotificationHandler } from "../src/notifications/reminders";
 import { OnboardingTutorial } from "../src/components/OnboardingTutorial";
 import { AnimatedSplash } from "../src/components/AnimatedSplash";
 import { HeaderIcon } from "../src/components/HeaderIcon";
+import { HEADER_ICON_SIZE_WITH_CART } from "../src/components/layoutConstants";
 import { DiscardEditChangesDialog } from "../src/components/dialogs/DiscardEditChangesDialog";
 import i18n from "../src/i18n";
 
@@ -63,6 +64,7 @@ const styles = StyleSheet.create({
   errorMessage: { textAlign: "center", fontSize: 16, fontWeight: "600", marginBottom: 8 },
   errorDetail: { textAlign: "center", fontSize: 13, marginBottom: 20 },
   retryButton: { paddingHorizontal: 24, paddingVertical: 12, borderRadius: 8 },
+  cartBadge: { position: "absolute", top: 0, right: 0 },
   retryLabel: { fontSize: 15, fontWeight: "600" },
 });
 
@@ -84,6 +86,10 @@ function HeaderRight() {
   // edit toggle is hidden there (#4).
   const overviewMode = useAppStore((s) => s.overviewMode);
   const seasonMode = useAppStore((s) => s.seasonMode);
+  const shoppingCount = useAppStore((s) => s.shoppingCount);
+  // The cart is a fifth icon: all of them shrink a little to leave the title
+  // some room (see titleMaxWidth in index.tsx).
+  const iconSize = !editMode && shoppingCount > 0 ? HEADER_ICON_SIZE_WITH_CART : 30;
   const undo = useAppStore((s) => s.undo);
   const redo = useAppStore((s) => s.redo);
   const canUndo = useAppStore((s) => s.undoStack.length > 0);
@@ -116,7 +122,7 @@ function HeaderRight() {
         <HeaderIcon
           icon={seasonMode === "winter" ? "snowflake" : "weather-sunny"}
           tone="season"
-          size={30}
+          size={iconSize}
           accessibilityLabel={seasonMode === "winter" ? t("kit.open_winter") : t("kit.open_summer")}
           onPress={() => router.push("/kit")}
         />
@@ -125,12 +131,31 @@ function HeaderRight() {
         <HeaderIcon
           icon="export"
           tone="outOfVan"
-          size={30}
+          size={iconSize}
           onPress={() => router.push("/out-of-van")}
         />
       )}
       {!editMode && (
-        <HeaderIcon icon="magnify" tone="search" size={30} onPress={() => router.push("/search")} />
+        <HeaderIcon icon="magnify" tone="search" size={iconSize} onPress={() => router.push("/search")} />
+      )}
+      {!editMode && shoppingCount > 0 && (
+        <View>
+          <HeaderIcon
+            icon="cart-outline"
+            tone="shopping"
+            size={iconSize}
+            accessibilityLabel={t("shop.open", { count: shoppingCount })}
+            onPress={() => router.push("/shopping")}
+          />
+          <View pointerEvents="none" style={styles.cartBadge}>
+            <Badge
+              size={18}
+              style={{ backgroundColor: palette.shopping, color: palette.onShopping }}
+            >
+              {shoppingCount > 99 ? "99+" : shoppingCount}
+            </Badge>
+          </View>
+        </View>
       )}
       {editMode && (
         <>
@@ -193,14 +218,14 @@ function HeaderRight() {
         <HeaderIcon
           icon={editMode ? "check" : "cursor-move"}
           tone={editMode ? "success" : "accent"}
-          size={30}
+          size={iconSize}
           accessibilityLabel={outlineEditMode ? t("nav.confirm_outline") : undefined}
           onPress={outlineEditMode ? toggleOutlineEditMode : toggleEditMode}
         />
       )}
       {/* Settings are reachable from the all-locations overview only. */}
       {overviewMode && !editMode && (
-        <HeaderIcon icon="cog" tone="utility" size={30} onPress={() => router.push("/settings")} />
+        <HeaderIcon icon="cog" tone="utility" size={iconSize} onPress={() => router.push("/settings")} />
       )}
 
       {/* Renders through Paper's portal, so it fills the screen rather than
@@ -283,6 +308,10 @@ export default function RootLayout() {
           <Stack.Screen
             name="kit"
             options={{ title: t("kit.title") }}
+          />
+          <Stack.Screen
+            name="shopping"
+            options={{ title: t("shop.title") }}
           />
           <Stack.Screen
             name="game"

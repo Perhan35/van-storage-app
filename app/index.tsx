@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState, useCallback } from "react";
-import { View, StyleSheet, Pressable, BackHandler, AppState } from "react-native";
+import {
+  View,
+  StyleSheet,
+  Pressable,
+  BackHandler,
+  AppState,
+  useWindowDimensions,
+} from "react-native";
 import type { ViewInstance } from "react-native";
 import { useRouter, useNavigation, useFocusEffect } from "expo-router";
 import { FAB, Text, Button, IconButton } from "react-native-paper";
@@ -50,13 +57,30 @@ import { ExpirationOverviewDialog } from "../src/components/dialogs/ExpirationOv
 import { BackupReminderDialog } from "../src/components/dialogs/BackupReminderDialog";
 import { EditInscriptionDialog } from "../src/components/dialogs/EditInscriptionDialog";
 import { plusIcon, tagFabStyle, FAB_RADIUS_SMALL } from "../src/components/AddFab";
-import { Season, LabelSide, LabelDef } from "../src/db/database";
+import { ItemInput, LabelSide, LabelDef } from "../src/db/database";
 import { listItemsWithExpiration } from "../src/db/repository";
 import { getExpirationStatus } from "../src/utils/expiration";
-import { DEFAULT_CANVAS_H } from "../src/components/layoutConstants";
+import { DEFAULT_CANVAS_H, HEADER_ICONS_WIDTH_WITH_CART } from "../src/components/layoutConstants";
 import { triggerHaptic } from "../src/utils/haptics";
 
 const DIVE_FADE_PEAK = 0.5;
+// Around the header title: the "back to locations" chevron with its own
+// margins, and the space kept at both ends of the bar and before the icons.
+const HEADER_BACK_WIDTH = 48;
+const HEADER_SIDE_MARGINS = 44;
+const HEADER_TITLE_SIZE = 22;
+const HEADER_TITLE_MIN_SIZE = 14;
+// Average width of a bold character, as a share of the font size.
+const HEADER_TITLE_CHAR_RATIO = 0.54;
+
+// The largest size at which the title should fit on one line. Worked out here
+// because adjustsFontSizeToFit does nothing on web; it stays on as a safety net
+// for enlarged system fonts.
+function headerTitleSize(title: string, maxWidth: number | undefined) {
+  if (maxWidth === undefined || title.length === 0) return HEADER_TITLE_SIZE;
+  const fitting = Math.floor(maxWidth / (title.length * HEADER_TITLE_CHAR_RATIO));
+  return Math.max(HEADER_TITLE_MIN_SIZE, Math.min(HEADER_TITLE_SIZE, fitting));
+}
 // A startup still unfinished after this long isn't slow, it's stuck — a
 // database call that will never come back takes the whole startup sequence
 // with it (see resetDbConnection), and this screen would sit blank for as long
@@ -89,6 +113,9 @@ export default function VanMapScreen() {
     s.locations.find((l) => l.id === s.activeLocationId)
   );
   const locationCount = useAppStore((s) => s.locations.length);
+  const shoppingCount = useAppStore((s) => s.shoppingCount);
+  const reloadShoppingCount = useAppStore((s) => s.reloadShoppingCount);
+  const { width: windowWidth } = useWindowDimensions();
   const setActiveLocation = useAppStore((s) => s.setActiveLocation);
   const addLocation = useAppStore((s) => s.addLocation);
   // Overview vs. single-location map lives in the store (the header, defined in
@@ -96,6 +123,7 @@ export default function VanMapScreen() {
   // entered by tapping the header title — mirrors, one level up, the map->zone
   // dive; the start view is chosen in the store's init() (#3).
   const overviewMode = useAppStore((s) => s.overviewMode);
+  const activeLocationId = useAppStore((s) => s.activeLocationId);
   const setOverviewMode = useAppStore((s) => s.setOverviewMode);
   const updateLocationLabel = useAppStore((s) => s.updateLocationLabel);
   const resetLocationLabel = useAppStore((s) => s.resetLocationLabel);
@@ -418,6 +446,25 @@ export default function VanMapScreen() {
     return () => sub.remove();
   }, [recoverTransitionState]);
 
+  // What the header's cart would open changes with the scope, and with any
+  // edit made on another screen — so it's counted again on every return here.
+  useFocusEffect(
+    useCallback(() => {
+      if (!initialized) return;
+      reloadShoppingCount().catch((e) => console.warn("Counting the shopping list failed", e));
+    }, [initialized, overviewMode, activeLocationId, locationCount, reloadShoppingCount])
+  );
+
+  // With the cart there, the title has to fit in what five icons leave: the
+  // native header would otherwise let the two overlap. Undefined = no limit.
+  const titleMaxWidth =
+    shoppingCount > 0 && !editMode
+      ? windowWidth -
+        HEADER_ICONS_WIDTH_WITH_CART -
+        (titleOverview ? 0 : HEADER_BACK_WIDTH) -
+        HEADER_SIDE_MARGINS
+      : undefined;
+
   const handleTitlePress = () => {
     goToOverview();
   };
@@ -430,6 +477,8 @@ export default function VanMapScreen() {
   // Both pieces read `titleOverview` rather than the store's `overviewMode`, so
   // they change together at the bottom of the dip while the layers are flying.
   useEffect(() => {
+    const appTitle = t("nav.app_title");
+    const locationTitle = t("nav.app_title_named", { name: activeLocation?.name ?? "" });
     navigation.setOptions({
       headerLeft:
         !editMode && !titleOverview
@@ -447,17 +496,23 @@ export default function VanMapScreen() {
             )
           : undefined,
       headerTitle: () => (
-        <Animated.View style={headerFadeStyle}>
+        <Animated.View style={[headerFadeStyle, { maxWidth: titleMaxWidth }]}>
           <Pressable onPress={handleTitlePress} disabled={editMode || titleOverview}>
             {!editMode && titleOverview ? (
               // All-locations overview: app name as the title, "Locations" as a
               // subtitle beneath it.
               <View>
                 <Text
-                  style={{ color: palette.headerTint, fontWeight: "bold", fontSize: 22 }}
+                  style={{
+                    color: palette.headerTint,
+                    fontWeight: "bold",
+                    fontSize: headerTitleSize(appTitle, titleMaxWidth),
+                  }}
                   numberOfLines={1}
+                  adjustsFontSizeToFit={titleMaxWidth !== undefined}
+                  minimumFontScale={0.7}
                 >
-                  {t("nav.app_title")}
+                  {appTitle}
                 </Text>
                 <Text
                   style={{ color: palette.headerTint, opacity: 0.8, fontSize: 14 }}
@@ -468,7 +523,7 @@ export default function VanMapScreen() {
               </View>
             ) : editMode ? (
               <Text
-                style={{ color: palette.headerTint, fontWeight: "bold", fontSize: 22 }}
+                style={{ color: palette.headerTint, fontWeight: "bold", fontSize: HEADER_TITLE_SIZE }}
                 numberOfLines={1}
               >
                 {t("nav.edit_mode")}
@@ -478,10 +533,16 @@ export default function VanMapScreen() {
               // subtitle beneath it.
               <View>
                 <Text
-                  style={{ color: palette.headerTint, fontWeight: "bold", fontSize: 22 }}
+                  style={{
+                    color: palette.headerTint,
+                    fontWeight: "bold",
+                    fontSize: headerTitleSize(locationTitle, titleMaxWidth),
+                  }}
                   numberOfLines={1}
+                  adjustsFontSizeToFit={titleMaxWidth !== undefined}
+                  minimumFontScale={0.7}
                 >
-                  {t("nav.app_title_named", { name: activeLocation?.name ?? "" })}
+                  {locationTitle}
                 </Text>
                 <Text
                   style={{ color: palette.headerTint, opacity: 0.8, fontSize: 14 }}
@@ -502,6 +563,7 @@ export default function VanMapScreen() {
     activeLocation?.name,
     zones.length,
     locationCount,
+    titleMaxWidth,
     palette.headerTint,
     headerFadeStyle,
     t,
@@ -710,15 +772,8 @@ export default function VanMapScreen() {
   );
 
   const handleCreateItem = useCallback(
-    async (
-      name: string,
-      notes: string,
-      season: Season,
-      zoneId: string,
-      expirationDate: string | null,
-      reminderDays: number
-    ) => {
-      await addItem(name, zoneId, notes, season, expirationDate, reminderDays);
+    async (zoneId: string, input: ItemInput) => {
+      await addItem(zoneId, input);
       setAddItemVisible(false);
       router.push(`/zone/${zoneId}`);
     },

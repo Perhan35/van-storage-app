@@ -79,6 +79,21 @@ export const ITEM_COLUMNS_TO_ADD: { name: string; ddl: string }[] = [
     name: "parent_id",
     ddl: "ALTER TABLE items ADD COLUMN parent_id TEXT REFERENCES items(id) ON DELETE SET NULL",
   },
+  {
+    name: "quantity",
+    ddl: "ALTER TABLE items ADD COLUMN quantity INTEGER NOT NULL DEFAULT 1",
+  },
+  {
+    // Goes on the shopping list once quantity is down to this; null = not
+    // tracked (see utils/shopping).
+    name: "min_quantity",
+    ddl: "ALTER TABLE items ADD COLUMN min_quantity INTEGER",
+  },
+  {
+    // Put on the shopping list by hand, whatever its quantity.
+    name: "to_buy",
+    ddl: "ALTER TABLE items ADD COLUMN to_buy INTEGER NOT NULL DEFAULT 0",
+  },
 ];
 
 export const LOCATION_COLUMNS_TO_ADD: { name: string; ddl: string }[] = [
@@ -106,6 +121,11 @@ export const ZONE_COLUMNS_TO_ADD: { name: string; ddl: string }[] = [
   {
     name: "checklist",
     ddl: "ALTER TABLE zones ADD COLUMN checklist INTEGER NOT NULL DEFAULT 0",
+  },
+  {
+    // Checklist zones only: its unchecked items go on the shopping list.
+    name: "shop_unchecked",
+    ddl: "ALTER TABLE zones ADD COLUMN shop_unchecked INTEGER NOT NULL DEFAULT 0",
   },
   {
     // Nullable: SQLite can't ADD COLUMN with a NOT NULL FK, and the value is

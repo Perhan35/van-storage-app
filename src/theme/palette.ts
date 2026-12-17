@@ -34,6 +34,11 @@ export type Palette = {
   // below — so these are picked for hue identity, not for receding.
   headerOutOfVan: string;
   headerSearch: string;
+  headerShopping: string;
+  // The shopping list: its badge, buttons and the "on the list" note under an
+  // item's name. Violet because no other state in the app uses it.
+  shopping: string;
+  onShopping: string;
   // Separate from headerTintMuted: that token means "unavailable right now",
   // this one means "a lower-priority action" (settings) — same icon whether
   // it's usable or not, so it must never look disabled.
@@ -84,6 +89,7 @@ const androidLightHeaderIcons = {
   headerActionTintMuted: "#8A939C", // 3.12:1
   headerOutOfVan: "#B26A00", // 4.24:1
   headerSearch: "#00796B", // 5.32:1
+  headerShopping: "#7B1FA2", // 8.20:1
   headerUtility: "#616161", // 6.19:1
   headerSeason: "#2F6FB5", // 5.17:1
   headerDanger: "#D32F2F", // 4.98:1
@@ -111,6 +117,9 @@ export const lightPalette: Palette = {
   headerSuccess: "#2E7D32", // 1.53:1 — chosen for hue, not contrast
   headerOutOfVan: "#DE9509", // 1.34:1 — warm gold, a shade darker than dark mode's
   headerSearch: "#1898A8", // 1.03:1 — teal, a shade darker than dark mode's
+  headerShopping: "#7B1FA2", // 2.45:1 — violet
+  shopping: "#7B1FA2", // 8.20:1 on surface
+  onShopping: "#FFFFFF", // 8.20:1
   // Deliberately low-contrast: this icon should recede into the bar rather
   // than compete with the others, so unlike every other header token here it
   // is not pushed toward the 3:1 floor. A darker ink (anthracite, ~3-4:1) reads
@@ -153,6 +162,9 @@ export const darkPalette: Palette = {
   headerSuccess: "#A5D6A7", // 10.91:1
   headerOutOfVan: "#F5A623", // 8.84:1 — warm gold
   headerSearch: "#26C6DA", // 8.68:1 — teal
+  headerShopping: "#CE93D8", // 7.50:1 — violet
+  shopping: "#CE93D8", // 6.98:1 on surface
+  onShopping: "#2A0A33", // 7.39:1
   headerUtility: "#94A0AB", // 6.72:1 — cool steel-gray, reads as quiet not disabled
   headerSeason: "#E1F5FE", // 15.96:1 — icy white
   headerIconsBackground: "transparent",

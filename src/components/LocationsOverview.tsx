@@ -7,6 +7,7 @@ import {
   Alert,
   GestureResponderEvent,
   RefreshControl,
+  useWindowDimensions,
 } from "react-native";
 import type { ViewInstance } from "react-native";
 import Svg, { Rect as SvgRect } from "react-native-svg";
@@ -33,6 +34,9 @@ type Props = {
 export function LocationsOverview({ onSelectLocation, onCreateNew }: Props) {
   const { t } = useTranslation();
   const { palette } = useAppTheme();
+  const { width: windowWidth } = useWindowDimensions();
+  const tileSize = getTileSize(windowWidth);
+  const tileDimensions = { width: tileSize, height: tileSize };
   const locations = useAppStore((s) => s.locations);
   const zonesByLocation = useAppStore((s) => s.zonesByLocation);
   const renameLocation = useAppStore((s) => s.renameLocation);
@@ -135,7 +139,11 @@ export function LocationsOverview({ onSelectLocation, onCreateNew }: Props) {
             triggerHaptic();
             openMenu(loc, e);
           }}
-          style={[styles.tile, { backgroundColor: palette.surface, borderColor: palette.divider }]}
+          style={[
+            styles.tile,
+            tileDimensions,
+            { backgroundColor: palette.surface, borderColor: palette.divider },
+          ]}
         >
           <View
             ref={(node) => {
@@ -180,12 +188,16 @@ export function LocationsOverview({ onSelectLocation, onCreateNew }: Props) {
         onPress={onCreateNew}
         style={[
           styles.tile,
+          tileDimensions,
           styles.newTile,
           { backgroundColor: palette.surfaceVariant, borderColor: palette.divider },
         ]}
       >
         <IconButton icon="plus" size={32} iconColor={palette.primary} />
-        <Text variant="bodyMedium" style={{ color: palette.onSurfaceVariant }}>
+        <Text
+          variant="bodyMedium"
+          style={{ color: palette.onSurfaceVariant, textAlign: "center" }}
+        >
           {t("location.new")}
         </Text>
       </Pressable>
@@ -239,19 +251,26 @@ export function LocationsOverview({ onSelectLocation, onCreateNew }: Props) {
   );
 }
 
-const TILE_SIZE = 168;
+const MAX_TILE_SIZE = 168;
+const GRID_PADDING = 16;
+const GRID_GAP = 16;
+
+// Two full-size tiles need 384 of width, more than many Android phones have
+// (a Galaxy S24 is 360), so tiles shrink there to keep two on a row.
+function getTileSize(windowWidth: number) {
+  const halfRow = Math.floor((windowWidth - 2 * GRID_PADDING - GRID_GAP) / 2);
+  return Math.min(MAX_TILE_SIZE, halfRow);
+}
 
 const styles = StyleSheet.create({
   grid: {
     flexDirection: "row",
     flexWrap: "wrap",
     justifyContent: "center",
-    padding: 16,
-    gap: 16,
+    padding: GRID_PADDING,
+    gap: GRID_GAP,
   },
   tile: {
-    width: TILE_SIZE,
-    height: TILE_SIZE,
     borderRadius: 12,
     borderWidth: 1,
     padding: 8,

@@ -228,6 +228,8 @@ export type Zone = {
   sort_order: number;
   fill_opacity: number;
   checklist: number;
+  // Its unchecked items go on the shopping list (only while it's a checklist).
+  shop_unchecked: number;
   location_id: string;
 };
 
@@ -280,6 +282,22 @@ export type Item = {
   // The item this one is stored inside, or null when it sits directly in
   // its zone (see utils/itemTree).
   parent_id: string | null;
+  quantity: number;
+  // On the shopping list once quantity is down to this; null = not tracked.
+  min_quantity: number | null;
+  // Put on the shopping list by hand.
+  to_buy: number;
+};
+
+// What the add and edit forms let the user fill in.
+export type ItemInput = {
+  name: string;
+  notes: string;
+  season: Season;
+  expirationDate: string | null;
+  reminderDays: number;
+  quantity: number;
+  minQuantity: number | null;
 };
 
 export type ZoneWithCount = Zone & { item_count: number };

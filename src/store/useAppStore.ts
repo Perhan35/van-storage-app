@@ -4,8 +4,9 @@ import {
   resetDbConnection,
   Zone,
   ZoneWithCount,
-  Season,
+  ItemInput,
   KitSeason,
+  WantedItem,
   Location,
   LabelSide,
   LabelDef,
@@ -13,7 +14,7 @@ import {
 } from "../db/database";
 import { getPreference, setPreference } from "../db/preferences";
 import * as repo from "../db/repository";
-import type { DeleteItemMode } from "../db/repository";
+import type { DeleteItemMode, PurchaseUndo } from "../db/repository";
 import { cancelAllReminders, requestNotificationPermissions, syncReminders } from "../notifications/reminders";
 import { getTemplate, Outline } from "../db/templates";
 import i18n, { applyLanguage, isLanguagePreference, LanguagePreference } from "../i18n";
@@ -41,6 +42,9 @@ let highlightTimer: ReturnType<typeof setTimeout> | null = null;
 // Bumped by every setActiveLocation call so an earlier, slower zone query can't
 // overwrite a later switch's result (see setActiveLocation).
 let activeLocationSeq = 0;
+
+// Same guard for the shopping count, whose scope follows the active location.
+let shoppingCountSeq = 0;
 
 // The startup run currently in progress, so the recovery attempts (see
 // retryInit) join it instead of stacking competing passes over the same tables.
@@ -182,6 +186,10 @@ type AppState = {
   // ✕ and the Android back button — sit in different components, and both must
   // land on the same prompt.
   discardPrompt: "session" | "outline" | null;
+  // How many things are on the shopping list the header's cart would open:
+  // the active location's, or every location's on the overview. Refreshed by
+  // the map screen, the only one that shows the cart.
+  shoppingCount: number;
 
   init: () => Promise<void>;
   // Restarts a startup that failed or never came back (see the action).
@@ -234,27 +242,22 @@ type AppState = {
   reloadRecentSearches: () => Promise<void>;
   syncRemindersIfEnabled: () => Promise<void>;
   loadZones: () => Promise<void>;
-  addItem: (
-    name: string,
-    zoneId: string,
-    notes?: string,
-    season?: Season,
-    expirationDate?: string | null,
-    reminderDays?: number,
-    // Stores the new item inside this one (see utils/itemTree).
-    parentId?: string | null
-  ) => Promise<void>;
+  // parentId stores the new item inside that one (see utils/itemTree).
+  addItem: (zoneId: string, input: ItemInput, parentId?: string | null) => Promise<void>;
   // mode "keep" deletes only this item and moves what was inside it up one
   // level; "all" deletes its contents too (see repo.deleteItem).
   deleteItem: (itemId: string, mode?: DeleteItemMode) => Promise<void>;
-  updateItem: (
+  updateItem: (itemId: string, input: ItemInput) => Promise<void>;
+  setItemQuantity: (itemId: string, quantity: number) => Promise<void>;
+  setItemToBuy: (itemId: string, toBuy: boolean) => Promise<void>;
+  reloadShoppingCount: () => Promise<void>;
+  // Both resolve to a function that takes the purchase back.
+  purchaseItem: (
     itemId: string,
-    name: string,
-    notes: string,
-    season: Season,
-    expirationDate: string | null,
-    reminderDays: number
-  ) => Promise<void>;
+    bought: number,
+    keepOld: boolean,
+    check: boolean
+  ) => Promise<() => Promise<void>>;
   moveItem: (itemId: string, newZoneId: string) => Promise<void>;
   // Stores an item inside another one of its zone, or (null) straight in it.
   setItemParent: (itemId: string, parentId: string | null) => Promise<void>;
@@ -268,7 +271,12 @@ type AppState = {
   updateWantedItem: (id: string, name: string, season: KitSeason, notes: string) => Promise<void>;
   deleteWantedItem: (id: string) => Promise<void>;
   // "Je l'ai": turns a wanted item into a real item in zoneId.
-  fulfillWantedItem: (wantedId: string, zoneId: string, outOfVan: boolean) => Promise<void>;
+  fulfillWantedItem: (
+    wanted: WantedItem,
+    zoneId: string,
+    outOfVan: boolean,
+    quantity: number
+  ) => Promise<() => Promise<void>>;
   setItemChecked: (itemId: string, checked: boolean) => Promise<void>;
   resetChecklist: (zoneId: string) => Promise<void>;
   setHighlightedZoneId: (zoneId: string | null) => void;
@@ -277,7 +285,8 @@ type AppState = {
     name: string,
     color: string,
     fillOpacity: number,
-    checklist: boolean
+    checklist: boolean,
+    shopUnchecked: boolean
   ) => Promise<void>;
   deleteZone: (zoneId: string) => Promise<void>;
   addZone: (
@@ -329,6 +338,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   redoStack: [],
   editSessionSnapshot: null,
   discardPrompt: null,
+  shoppingCount: 0,
   themeMode: "auto",
   seasonMode: "summer",
   showMenuHeader: true,
@@ -857,17 +867,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     set((s) => ({ zones, zonesByLocation: { ...s.zonesByLocation, [locationId]: zones } }));
   },
 
-  addItem: async (
-    name,
-    zoneId,
-    notes = "",
-    season = "none",
-    expirationDate = null,
-    reminderDays = 7,
-    parentId = null
-  ) => {
-    const id = generateId();
-    await repo.insertItem(id, name, zoneId, notes, season, expirationDate, reminderDays, parentId);
+  addItem: async (zoneId, input, parentId = null) => {
+    await repo.insertItem(generateId(), zoneId, input, parentId);
     await get().loadZones();
     scheduleReminderSync(get);
   },
@@ -878,10 +879,32 @@ export const useAppStore = create<AppState>((set, get) => ({
     scheduleReminderSync(get);
   },
 
-  updateItem: async (itemId, name, notes, season, expirationDate, reminderDays) => {
-    await repo.updateItem(itemId, name, notes, season, expirationDate, reminderDays);
+  updateItem: async (itemId, input) => {
+    await repo.updateItem(itemId, input);
     await get().loadZones();
     scheduleReminderSync(get);
+  },
+
+  // Like setItemChecked: zones count things, not quantities, so there is no
+  // zone to refresh.
+  setItemQuantity: async (itemId, quantity) => {
+    await repo.setItemQuantity(itemId, quantity);
+  },
+
+  setItemToBuy: async (itemId, toBuy) => {
+    await repo.setItemToBuy(itemId, toBuy);
+  },
+
+  reloadShoppingCount: async () => {
+    const seq = ++shoppingCountSeq;
+    const { overviewMode, activeLocationId } = get();
+    const shoppingCount = await repo.countShopping(overviewMode ? null : activeLocationId);
+    if (seq === shoppingCountSeq) set({ shoppingCount });
+  },
+
+  purchaseItem: async (itemId, bought, keepOld, check) => {
+    const undo: PurchaseUndo = await repo.purchaseItem(itemId, bought, keepOld, check);
+    return () => repo.undoPurchaseItem(undo);
   },
 
   moveItem: async (itemId, newZoneId) => {
@@ -920,11 +943,19 @@ export const useAppStore = create<AppState>((set, get) => ({
     await repo.deleteWantedItem(id);
   },
 
-  fulfillWantedItem: async (wantedId, zoneId, outOfVan) => {
-    await repo.fulfillWantedItem(wantedId, generateId(), zoneId, outOfVan);
+  fulfillWantedItem: async (wanted, zoneId, outOfVan, quantity) => {
     // The chosen zone can belong to any location (see setItemsOutOfVan).
-    await get().reloadZonesByLocation();
-    await get().loadZones();
+    const refresh = async () => {
+      await get().reloadZonesByLocation();
+      await get().loadZones();
+    };
+    const itemId = generateId();
+    await repo.fulfillWantedItem(wanted.id, itemId, zoneId, outOfVan, quantity);
+    await refresh();
+    return async () => {
+      await repo.undoFulfillWantedItem(itemId, wanted);
+      await refresh();
+    };
   },
 
   // Neither of these can change a zone's item_count or geometry — the only
@@ -953,8 +984,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
-  updateZone: async (zoneId, name, color, fillOpacity, checklist) => {
-    await repo.updateZone(zoneId, name, color, fillOpacity, checklist);
+  updateZone: async (zoneId, name, color, fillOpacity, checklist, shopUnchecked) => {
+    await repo.updateZone(zoneId, name, color, fillOpacity, checklist, shopUnchecked);
     await get().loadZones();
   },
 

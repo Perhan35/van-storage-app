@@ -37,3 +37,9 @@ export const ZONE_SNAP_GAP_SVG = 6;
 // it's picked up. Long enough that the first finger of a pinch landing on a
 // zone a beat before the second one doesn't grab it.
 export const ZONE_GRAB_DELAY_MS = 400;
+
+// Map header icons while the shopping cart is there as a fifth one: smaller
+// than the usual 30 so the title keeps some room. Paper pads each icon by 8 on
+// both sides.
+export const HEADER_ICON_SIZE_WITH_CART = 26;
+export const HEADER_ICONS_WIDTH_WITH_CART = 5 * (HEADER_ICON_SIZE_WITH_CART + 16);

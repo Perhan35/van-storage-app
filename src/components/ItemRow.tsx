@@ -103,6 +103,10 @@ type Props = {
   onToggleOutOfVan: (item: Item) => void;
   onPressItem: (item: Item) => void;
   onOpenMenu: (item: Item, x: number, y: number) => void;
+  // Why it is on the shopping list, in words; null when it isn't. A plain
+  // string so the memo below still holds.
+  shoppingNote: string | null;
+  onOpenQuantity: (item: Item) => void;
   // Registers/unregisters this row's swipeable so the parent can close it
   // programmatically (e.g. after a menu action).
   onSwipeableRef: (itemId: string, ref: SwipeableMethods | null) => void;
@@ -129,6 +133,8 @@ function ItemRowInner({
   onToggleOutOfVan,
   onPressItem,
   onOpenMenu,
+  shoppingNote,
+  onOpenQuantity,
   onSwipeableRef,
 }: Props) {
   const { t, i18n } = useTranslation();
@@ -186,12 +192,11 @@ function ItemRowInner({
             <List.Item
               title={item.name}
               description={
-                item.expiration_date
+                item.expiration_date || shoppingNote
                   ? (props) => {
-                      const status = getExpirationStatus(
-                        item.expiration_date as string,
-                        item.reminder_days
-                      );
+                      const status = item.expiration_date
+                        ? getExpirationStatus(item.expiration_date, item.reminder_days)
+                        : null;
                       return (
                         <View>
                           {!!item.notes && (
@@ -202,16 +207,26 @@ function ItemRowInner({
                               {item.notes}
                             </Text>
                           )}
-                          <Text
-                            style={{
-                              color: expirationIconColor(status, palette),
-                              fontSize: props.fontSize,
-                            }}
-                          >
-                            {t("zone.expires_on", {
-                              date: formatExpiration(item.expiration_date as string, i18n.language),
-                            })}
-                          </Text>
+                          {status !== null && (
+                            <Text
+                              style={{
+                                color: expirationIconColor(status, palette),
+                                fontSize: props.fontSize,
+                              }}
+                            >
+                              {t("zone.expires_on", {
+                                date: formatExpiration(item.expiration_date as string, i18n.language),
+                              })}
+                            </Text>
+                          )}
+                          {!!shoppingNote && (
+                            <View style={styles.shoppingNote}>
+                              <Icon source="cart-outline" size={16} color={palette.shopping} />
+                              <Text style={{ color: palette.shopping, fontSize: props.fontSize }}>
+                                {shoppingNote}
+                              </Text>
+                            </View>
+                          )}
                         </View>
                       );
                     }
@@ -264,6 +279,29 @@ function ItemRowInner({
               ]}
               right={() => (
                 <View style={styles.itemRight}>
+                  {/* One of a thing is the normal case and needs no number,
+                      unless its quantity is being watched. */}
+                  {(item.quantity !== 1 || item.min_quantity !== null) && (
+                    <Pressable
+                      onPress={() => onOpenQuantity(item)}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel={t("zone.quantity_change", {
+                        name: item.name,
+                        quantity: item.quantity,
+                      })}
+                    >
+                      <Text
+                        variant="labelLarge"
+                        style={[
+                          styles.quantityChip,
+                          { borderColor: palette.kitAction, color: palette.kitAction },
+                        ]}
+                      >
+                        ×{item.quantity}
+                      </Text>
+                    </Pressable>
+                  )}
                   {contentCount > 0 && (
                     // The count and the arrow open/close the group together,
                     // on the right, so every title starts at the same place
@@ -335,6 +373,17 @@ const styles = StyleSheet.create({
   itemRight: { flexDirection: "row", alignItems: "center" },
   groupToggle: { flexDirection: "row", alignItems: "center", gap: 2, paddingLeft: 4 },
   guide: { position: "absolute", top: 0, bottom: 0, width: 2, borderRadius: 1, opacity: 0.5 },
+  shoppingNote: { flexDirection: "row", alignItems: "center", gap: 4 },
+  quantityChip: {
+    minWidth: 40,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderWidth: 1.5,
+    borderRadius: 16,
+    overflow: "hidden",
+    textAlign: "center",
+    fontWeight: "700",
+  },
   groupTitle: { fontWeight: "600" },
   countChip: {
     minWidth: 24,

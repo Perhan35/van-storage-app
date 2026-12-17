@@ -5,13 +5,14 @@ import { useTranslation } from "react-i18next";
 import { WantedItem } from "../../db/database";
 import { useAppStore } from "../../store/useAppStore";
 import { useAppTheme } from "../../theme/useAppTheme";
+import { Stepper } from "../Stepper";
 
 type Props = {
   item: WantedItem | null;
   // Set when the kit is scoped to one location: only its zones are offered.
   locationId?: string | null;
   onCancel: () => void;
-  onConfirm: (item: WantedItem, zoneId: string, outOfVan: boolean) => void;
+  onConfirm: (item: WantedItem, zoneId: string, outOfVan: boolean, quantity: number) => void;
 };
 
 // "Je l'ai": a real item always needs a zone, so picking one is required.
@@ -28,11 +29,13 @@ export function FulfillWantedDialog({ item, locationId, onCancel, onConfirm }: P
   const zonesByLocation = useAppStore((s) => s.zonesByLocation);
   const [zoneId, setZoneId] = useState<string | null>(null);
   const [atHome, setAtHome] = useState(false);
+  const [quantity, setQuantity] = useState(1);
 
   useEffect(() => {
     if (!item) return;
     setZoneId(null);
     setAtHome(false);
+    setQuantity(1);
   }, [item]);
 
   const showLocationNames = locations.length > 1;
@@ -78,6 +81,17 @@ export function FulfillWantedDialog({ item, locationId, onCancel, onConfirm }: P
             </RadioButton.Group>
           </ScrollView>
         </Dialog.ScrollArea>
+        <View style={styles.quantityRow}>
+          <Text variant="bodyLarge" style={styles.switchText}>
+            {t("zone.quantity")}
+          </Text>
+          <Stepper
+            min={1}
+            value={quantity}
+            onChange={setQuantity}
+            accessibilityLabel={t("zone.quantity")}
+          />
+        </View>
         <Pressable
           onPress={() => setAtHome((v) => !v)}
           accessibilityRole="switch"
@@ -98,7 +112,7 @@ export function FulfillWantedDialog({ item, locationId, onCancel, onConfirm }: P
           <Button
             mode="contained"
             disabled={!zoneId}
-            onPress={() => item && zoneId && onConfirm(item, zoneId, atHome)}
+            onPress={() => item && zoneId && onConfirm(item, zoneId, atHome, quantity)}
           >
             {t("kit.fulfill_confirm")}
           </Button>
@@ -113,6 +127,7 @@ const styles = StyleSheet.create({
   locationName: { paddingHorizontal: 8, paddingTop: 12, paddingBottom: 4 },
   radio: { paddingVertical: 4 },
   radioLabel: { textAlign: "left" },
+  quantityRow: { flexDirection: "row", alignItems: "center", gap: 16, paddingLeft: 24, paddingRight: 12 },
   switchRow: {
     flexDirection: "row",
     alignItems: "center",

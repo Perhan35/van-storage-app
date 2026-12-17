@@ -75,6 +75,18 @@ file today, identical sets.
 
 ## Step 2 — Quantity & restock threshold
 
+> **Built 2026-12-17**, wider than planned below. What differs from this plan:
+>
+> - The screen is `app/shopping.tsx` ("Courses"), not `app/restock.tsx`. It also lists
+>   items marked by hand (`items.to_buy`), unchecked items of checklist zones that opt
+>   in (`zones.shop_unchecked`), and the season kit's wanted items.
+> - The rule lives twice and must stay in step: `SHOPPING_FROM` in `repository.ts` (SQL)
+>   and `shopReason` in `src/utils/shopping.ts` (JS).
+> - `ItemRow`'s badge is tappable, and also shows at 1 when a minimum is set.
+> - No `idx_items_restock` index.
+>
+> The rest of this section is the original plan, kept for its reasoning.
+
 ### 2.1 Migration
 
 Two entries in `ITEM_COLUMNS_TO_ADD` ([schema.ts:40](../src/db/schema.ts#L40)) — the

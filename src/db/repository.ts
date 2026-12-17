@@ -2,6 +2,7 @@ import {
   withDb,
   Zone,
   Item,
+  ItemInput,
   ZoneWithCount,
   Season,
   KitSeason,
@@ -15,6 +16,7 @@ import { DEFAULT_ZONE_COLOR, sanitizeHex } from "../utils/color";
 import { normalizeForSearch, matchesSearch } from "../utils/search";
 import { toSqliteTimestamp } from "../utils/date";
 import { canAddInto, canNestInto } from "../utils/itemTree";
+import { sanitizeMinQuantity, sanitizeQuantity } from "../utils/shopping";
 import type { SQLiteDatabase } from "expo-sqlite";
 
 export const DEFAULT_FILL_OPACITY = 0.4;
@@ -164,12 +166,8 @@ async function syncAncestorsChecked(db: SQLiteDatabase, parentId: string | null)
 
 export function insertItem(
   id: string,
-  name: string,
   zoneId: string,
-  notes: string,
-  season: Season = "none",
-  expirationDate: string | null = null,
-  reminderDays: number = 7,
+  input: ItemInput,
   parentId: string | null = null
 ): Promise<void> {
   return withDb(async (db) => {
@@ -192,8 +190,20 @@ export function insertItem(
         }
       }
       await db.runAsync(
-        "INSERT INTO items (id, name, zone_id, notes, season, expiration_date, reminder_days, parent_id, out_of_van) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        [id, name, targetZoneId, notes, season, expirationDate, reminderDays, targetParentId, outOfVan]
+        "INSERT INTO items (id, name, zone_id, notes, season, expiration_date, reminder_days, quantity, min_quantity, parent_id, out_of_van) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+          id,
+          input.name,
+          targetZoneId,
+          input.notes,
+          input.season,
+          input.expirationDate,
+          input.reminderDays,
+          input.quantity,
+          input.minQuantity,
+          targetParentId,
+          outOfVan,
+        ]
       );
       // A new, unchecked thing inside a checked Trousse unchecks it.
       await syncAncestorsChecked(db, targetParentId);
@@ -231,18 +241,38 @@ export function deleteItem(itemId: string, mode: DeleteItemMode = "all"): Promis
   });
 }
 
-export function updateItem(
-  itemId: string,
-  name: string,
-  notes: string,
-  season: Season,
-  expirationDate: string | null,
-  reminderDays: number
-): Promise<void> {
+export function updateItem(itemId: string, input: ItemInput): Promise<void> {
   return withDb(async (db) => {
     await db.runAsync(
-      "UPDATE items SET name = ?, notes = ?, season = ?, expiration_date = ?, reminder_days = ?, updated_at = datetime('now') WHERE id = ?",
-      [name, notes, season, expirationDate, reminderDays, itemId]
+      "UPDATE items SET name = ?, notes = ?, season = ?, expiration_date = ?, reminder_days = ?, quantity = ?, min_quantity = ?, updated_at = datetime('now') WHERE id = ?",
+      [
+        input.name,
+        input.notes,
+        input.season,
+        input.expirationDate,
+        input.reminderDays,
+        input.quantity,
+        input.minQuantity,
+        itemId,
+      ]
+    );
+  });
+}
+
+export function setItemQuantity(itemId: string, quantity: number): Promise<void> {
+  return withDb(async (db) => {
+    await db.runAsync(
+      "UPDATE items SET quantity = ?, updated_at = datetime('now') WHERE id = ?",
+      [quantity, itemId]
+    );
+  });
+}
+
+export function setItemToBuy(itemId: string, toBuy: boolean): Promise<void> {
+  return withDb(async (db) => {
+    await db.runAsync(
+      "UPDATE items SET to_buy = ?, updated_at = datetime('now') WHERE id = ?",
+      [toBuy ? 1 : 0, itemId]
     );
   });
 }
@@ -528,14 +558,116 @@ export function deleteWantedItem(id: string): Promise<void> {
   });
 }
 
+// An item that has to be bought, with what the shopping list needs to say why
+// (see shopReason in utils/shopping) and where it lives.
+export type ShoppingItem = Item & {
+  zone_name: string;
+  zone_checklist: number;
+  zone_shop_unchecked: number;
+  has_contents: number;
+  location_id: string;
+  location_name: string;
+};
+export type ShoppingData = { items: ShoppingItem[]; wanted: WantedItem[] };
+
+const HAS_CONTENTS = "EXISTS (SELECT 1 FROM items c WHERE c.parent_id = i.id)";
+
+// The SQL side of shopReason: keep the two in step. A group (Trousse) gets its
+// checked state from its contents, so only what's inside it counts as missing.
+const SHOPPING_FROM = `
+  FROM items i
+  JOIN zones z ON i.zone_id = z.id
+  JOIN locations l ON z.location_id = l.id
+  WHERE (
+    i.to_buy = 1
+    OR (i.min_quantity IS NOT NULL AND i.quantity <= i.min_quantity)
+    OR (z.checklist = 1 AND z.shop_unchecked = 1 AND i.checked = 0 AND NOT ${HAS_CONTENTS})
+  )
+`;
+
+// locationId null = every location. Wanted items have no location: always all.
+export function getShoppingData(locationId: string | null): Promise<ShoppingData> {
+  return withDb(async (db) => {
+    const items = await db.getAllAsync<ShoppingItem>(
+      `SELECT i.*, z.name as zone_name, z.checklist as zone_checklist, z.shop_unchecked as zone_shop_unchecked,
+         ${HAS_CONTENTS} as has_contents, l.id as location_id, l.name as location_name
+       ${SHOPPING_FROM} ${locationId ? "AND l.id = ?" : ""}
+       ORDER BY l.sort_order, i.name COLLATE NOCASE`,
+      locationId ? [locationId] : []
+    );
+    const wanted = await db.getAllAsync<WantedItem>(
+      "SELECT id, name, season, notes, created_at FROM wanted_items ORDER BY name COLLATE NOCASE"
+    );
+    return { items, wanted };
+  });
+}
+
+export function countShopping(locationId: string | null): Promise<number> {
+  return withDb(async (db) => {
+    const row = await db.getFirstAsync<{ c: number }>(
+      `SELECT (SELECT COUNT(*) ${SHOPPING_FROM} ${locationId ? "AND l.id = ?" : ""})
+         + (SELECT COUNT(*) FROM wanted_items) as c`,
+      locationId ? [locationId] : []
+    );
+    return row?.c ?? 0;
+  });
+}
+
+// What a purchase changed on the item, so it can be undone.
+export type PurchaseUndo = Pick<Item, "id" | "quantity" | "to_buy" | "checked">;
+
+// Adds what was bought to what was left (keepOld), or replaces it, and takes
+// the item off the list. `check`: it was there because it wasn't checked.
+export function purchaseItem(
+  itemId: string,
+  bought: number,
+  keepOld: boolean,
+  check: boolean
+): Promise<PurchaseUndo> {
+  return withDb(async (db) => {
+    let before: (PurchaseUndo & { parent_id: string | null }) | null = null;
+    await db.withTransactionAsync(async () => {
+      before = await db.getFirstAsync<PurchaseUndo & { parent_id: string | null }>(
+        "SELECT id, quantity, to_buy, checked, parent_id FROM items WHERE id = ?",
+        [itemId]
+      );
+      if (!before) throw new Error("Item not found");
+      await db.runAsync(
+        "UPDATE items SET quantity = ?, to_buy = 0, checked = ?, updated_at = datetime('now') WHERE id = ?",
+        [sanitizeQuantity((keepOld ? before.quantity : 0) + bought), check ? 1 : before.checked, itemId]
+      );
+      if (check) await syncAncestorsChecked(db, before.parent_id);
+    });
+    return before!;
+  });
+}
+
+export function undoPurchaseItem(undo: PurchaseUndo): Promise<void> {
+  return withDb(async (db) => {
+    await db.withTransactionAsync(async () => {
+      await db.runAsync(
+        "UPDATE items SET quantity = ?, to_buy = ?, checked = ?, updated_at = datetime('now') WHERE id = ?",
+        [undo.quantity, undo.to_buy, undo.checked, undo.id]
+      );
+      const item = await db.getFirstAsync<{ parent_id: string | null }>(
+        "SELECT parent_id FROM items WHERE id = ?",
+        [undo.id]
+      );
+      await syncAncestorsChecked(db, item?.parent_id ?? null);
+    });
+  });
+}
+
 // "Je l'ai": the wanted row becomes a real item in the chosen zone, keeping
 // its name, season and notes. One transaction, so a failure never leaves the
-// thing both wanted and owned (or neither).
+// thing both wanted and owned (or neither). It lands checked in a zone that
+// sends its unchecked items to the shopping list: it was just bought.
 export function fulfillWantedItem(
   wantedId: string,
   newItemId: string,
   zoneId: string,
-  outOfVan: boolean
+  outOfVan: boolean,
+  quantity: number
 ): Promise<void> {
   return withDb(async (db) => {
     await db.withTransactionAsync(async () => {
@@ -545,10 +677,24 @@ export function fulfillWantedItem(
       );
       if (!wanted) throw new Error("Wanted item not found");
       await db.runAsync(
-        "INSERT INTO items (id, name, zone_id, notes, season, out_of_van) VALUES (?, ?, ?, ?, ?, ?)",
-        [newItemId, wanted.name, zoneId, wanted.notes, wanted.season, outOfVan ? 1 : 0]
+        `INSERT INTO items (id, name, zone_id, notes, season, out_of_van, quantity, checked)
+         VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT checklist = 1 AND shop_unchecked = 1 FROM zones WHERE id = ?), 0))`,
+        [newItemId, wanted.name, zoneId, wanted.notes, wanted.season, outOfVan ? 1 : 0, quantity, zoneId]
       );
       await db.runAsync("DELETE FROM wanted_items WHERE id = ?", [wantedId]);
+    });
+  });
+}
+
+// Takes a "Je l'ai" back: the item goes, the wanted row returns as it was.
+export function undoFulfillWantedItem(itemId: string, wanted: WantedItem): Promise<void> {
+  return withDb(async (db) => {
+    await db.withTransactionAsync(async () => {
+      await db.runAsync("DELETE FROM items WHERE id = ?", [itemId]);
+      await db.runAsync(
+        "INSERT INTO wanted_items (id, name, season, notes, created_at) VALUES (?, ?, ?, ?, ?)",
+        [wanted.id, wanted.name, wanted.season, wanted.notes, wanted.created_at]
+      );
     });
   });
 }
@@ -606,12 +752,13 @@ export function updateZone(
   name: string,
   color: string,
   fillOpacity: number,
-  checklist: boolean
+  checklist: boolean,
+  shopUnchecked: boolean
 ): Promise<void> {
   return withDb(async (db) => {
     await db.runAsync(
-      "UPDATE zones SET name = ?, color = ?, fill_opacity = ?, checklist = ?, updated_at = datetime('now') WHERE id = ?",
-      [name, sanitizeHex(color, DEFAULT_ZONE_COLOR), fillOpacity, checklist ? 1 : 0, zoneId]
+      "UPDATE zones SET name = ?, color = ?, fill_opacity = ?, checklist = ?, shop_unchecked = ?, updated_at = datetime('now') WHERE id = ?",
+      [name, sanitizeHex(color, DEFAULT_ZONE_COLOR), fillOpacity, checklist ? 1 : 0, shopUnchecked ? 1 : 0, zoneId]
     );
   });
 }
@@ -663,12 +810,12 @@ export function splitZoneInDb(
       const order = (maxOrder?.m ?? 0) + 1;
 
       await db.runAsync(
-        "INSERT INTO zones (id, name, color, geometry, sort_order, fill_opacity, checklist, location_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        [id1, zone.name + suffix1, zone.color, JSON.stringify(geom1), order, zone.fill_opacity, zone.checklist, zone.location_id]
+        "INSERT INTO zones (id, name, color, geometry, sort_order, fill_opacity, checklist, shop_unchecked, location_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [id1, zone.name + suffix1, zone.color, JSON.stringify(geom1), order, zone.fill_opacity, zone.checklist, zone.shop_unchecked, zone.location_id]
       );
       await db.runAsync(
-        "INSERT INTO zones (id, name, color, geometry, sort_order, fill_opacity, checklist, location_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        [id2, zone.name + suffix2, zone.color, JSON.stringify(geom2), order + 1, zone.fill_opacity, zone.checklist, zone.location_id]
+        "INSERT INTO zones (id, name, color, geometry, sort_order, fill_opacity, checklist, shop_unchecked, location_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [id2, zone.name + suffix2, zone.color, JSON.stringify(geom2), order + 1, zone.fill_opacity, zone.checklist, zone.shop_unchecked, zone.location_id]
       );
 
       // Move all items to the first new zone
@@ -932,7 +1079,7 @@ export function importAllData(
 
       for (const zone of rawZones) {
         await db.runAsync(
-          "INSERT INTO zones (id, name, color, geometry, fill_opacity, checklist, sort_order, location_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO zones (id, name, color, geometry, fill_opacity, checklist, shop_unchecked, sort_order, location_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
           [
             zone.id as string,
             zone.name as string,
@@ -940,6 +1087,7 @@ export function importAllData(
             zone.geometry as string,
             sanitizeFillOpacity(zone.fill_opacity),
             zone.checklist ? 1 : 0,
+            zone.shop_unchecked ? 1 : 0,
             (zone.sort_order as number) ?? 0,
             zone.location_id as string,
             toSqliteTimestamp(zone.created_at),
@@ -952,7 +1100,7 @@ export function importAllData(
       // its parent in the file, and the foreign key would refuse it.
       for (const item of rawItems) {
         await db.runAsync(
-          "INSERT INTO items (id, name, zone_id, notes, out_of_van, season, checked, expiration_date, reminder_days, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO items (id, name, zone_id, notes, out_of_van, season, checked, expiration_date, reminder_days, quantity, min_quantity, to_buy, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
           [
             item.id as string,
             item.name as string,
@@ -963,6 +1111,10 @@ export function importAllData(
             item.checked ? 1 : 0,
             (item.expiration_date as string) ?? null,
             (item.reminder_days as number) ?? 7,
+            // Backups made before quantities existed have none of these.
+            sanitizeQuantity(item.quantity),
+            sanitizeMinQuantity(item.min_quantity),
+            item.to_buy ? 1 : 0,
             toSqliteTimestamp(item.created_at),
             toSqliteTimestamp(item.updated_at),
           ]
