@@ -89,7 +89,7 @@ export function InscriptionEditOverlay({
     sy.value = posY;
   }, [posX, posY]);
 
-  // Tap anywhere on the label opens the rename/hide dialog.
+  // Tap anywhere on the label opens the rename/hide sheet.
   const tapGesture = Gesture.Tap().onEnd(() => {
     runOnJS(onOpen)(side);
   });
@@ -122,7 +122,7 @@ export function InscriptionEditOverlay({
     });
 
   // Hold-to-drag takes priority; a quick tap (drag never activates) opens the
-  // dialog instead.
+  // sheet instead.
   const gesture = Gesture.Exclusive(dragGesture, tapGesture);
 
   // The box always lays the text out horizontally at BOX_LONG x BOX_SHORT;

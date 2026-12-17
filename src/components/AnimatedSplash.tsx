@@ -34,7 +34,7 @@ const FADE_DURATION = 300;
 // Never hold the app back longer than this, even if loading isn't finished.
 const MAX_WAIT_MS = 3000;
 
-export function AnimatedSplash({ ready }: { ready: boolean }) {
+export function AnimatedSplash({ ready, onDone }: { ready: boolean; onDone: () => void }) {
   const scheme = useColorScheme();
   const background = scheme === "dark" ? "#121212" : "#ffffff";
 
@@ -81,8 +81,11 @@ export function AnimatedSplash({ ready }: { ready: boolean }) {
       duration: FADE_DURATION,
       easing: Easing.in(Easing.quad),
       useNativeDriver: true,
-    }).start(() => setFinished(true));
-  }, [boxesDone, ready, timedOut]);
+    }).start(() => {
+      setFinished(true);
+      onDone();
+    });
+  }, [boxesDone, ready, timedOut, onDone]);
 
   if (finished) return null;
 

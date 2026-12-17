@@ -10,9 +10,10 @@ import { getKitData, KitData, KitItem } from "../src/db/repository";
 import { KitSeason, WantedItem } from "../src/db/database";
 import { useAppTheme } from "../src/theme/useAppTheme";
 import { HighlightFlashRow } from "../src/components/HighlightFlashRow";
-import { SeasonChangeoverDialog } from "../src/components/dialogs/SeasonChangeoverDialog";
-import { WantedItemDialog } from "../src/components/dialogs/WantedItemDialog";
-import { FulfillWantedDialog } from "../src/components/dialogs/FulfillWantedDialog";
+import { SeasonSheet } from "../src/components/sheets/SeasonSheet";
+import { WantedFormValues, WantedItemSheet } from "../src/components/sheets/WantedItemSheet";
+import { FulfillWantedSheet } from "../src/components/sheets/FulfillWantedSheet";
+import { showDeleted } from "../src/utils/itemDeletion";
 import { seasonForDate } from "../src/utils/season";
 
 // The three groups a kit splits into, which the summary tiles filter on.
@@ -62,7 +63,7 @@ export default function KitScreen() {
   const [filter, setFilter] = useState<Group | null>(null);
   const [allYearOpen, setAllYearOpen] = useState(false);
   // undefined = closed, null = noting a new thing, else editing that one.
-  const [wantedDialogItem, setWantedDialogItem] = useState<WantedItem | null | undefined>(undefined);
+  const [wantedSheetItem, setWantedSheetItem] = useState<WantedItem | null | undefined>(undefined);
   const [fulfilling, setFulfilling] = useState<WantedItem | null>(null);
   const [changeoverVisible, setChangeoverVisible] = useState(false);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
@@ -188,40 +189,29 @@ export default function KitScreen() {
     router.push(`/zone/${item.zone_id}?highlightItemId=${item.id}`);
   };
 
-  const handleSaveWanted = (name: string, wantedSeason: KitSeason, notes: string) => {
-    const editing = wantedDialogItem;
-    setWantedDialogItem(undefined);
-    run(() =>
-      editing
-        ? updateWantedItem(editing.id, name, wantedSeason, notes)
-        : addWantedItem(name, wantedSeason, notes)
-    );
+  const handleSaveWanted = async (
+    editing: WantedItem | null,
+    { name, season: wantedSeason, notes }: WantedFormValues
+  ) => {
+    if (editing) await updateWantedItem(editing.id, name, wantedSeason, notes);
+    else await addWantedItem(name, wantedSeason, notes);
+    await load();
   };
 
-  const handleDeleteWanted = (item: WantedItem) => {
-    Alert.alert(t("zone.delete_alert", { name: item.name }), undefined, [
-      { text: t("map.cancel"), style: "cancel" },
-      {
-        text: t("zone.delete"),
-        style: "destructive",
-        onPress: () => {
-          setWantedDialogItem(undefined);
-          run(() => deleteWantedItem(item.id));
-        },
-      },
-    ]);
-  };
+  const handleDeleteWanted = (item: WantedItem) =>
+    run(async () => {
+      const undo = await deleteWantedItem(item.id);
+      showDeleted(item.name, undo, load);
+    });
 
-  const handleFulfill = (
+  const handleFulfill = async (
     item: WantedItem,
     zoneId: string,
     outOfVan: boolean,
     quantity: number
   ) => {
-    setFulfilling(null);
-    run(async () => {
-      await fulfillWantedItem(item, zoneId, outOfVan, quantity);
-    });
+    await fulfillWantedItem(item, zoneId, outOfVan, quantity);
+    await load();
   };
 
   const toggleFilter = (group: Group) => setFilter((f) => (f === group ? null : group));
@@ -397,7 +387,7 @@ export default function KitScreen() {
               buttonColor={palette.kitAction}
               textColor={palette.onKitAction}
               style={styles.emptyButton}
-              onPress={() => setWantedDialogItem(null)}
+              onPress={() => setWantedSheetItem(null)}
             >
               {t("kit.add_missing")}
             </Button>
@@ -491,7 +481,7 @@ export default function KitScreen() {
                         title={item.name}
                         titleStyle={{ color: palette.onSurfaceVariant }}
                         description={item.notes || undefined}
-                        onPress={() => setWantedDialogItem(item)}
+                        onPress={() => setWantedSheetItem(item)}
                         left={(props) => (
                           <View style={props.style}>
                             <View style={[styles.dashedDot, { borderColor: palette.onSurfaceVariant }]} />
@@ -518,7 +508,7 @@ export default function KitScreen() {
                   <List.Item
                     title={t("kit.add_missing")}
                     titleStyle={{ color: palette.kitVan, fontWeight: "500" }}
-                    onPress={() => setWantedDialogItem(null)}
+                    onPress={() => setWantedSheetItem(null)}
                     left={(props) => <List.Icon {...props} icon="plus" color={palette.kitVan} />}
                   />
                 </View>
@@ -573,24 +563,24 @@ export default function KitScreen() {
         />
       )}
 
-      <WantedItemDialog
-        visible={wantedDialogItem !== undefined}
-        item={wantedDialogItem ?? null}
+      <WantedItemSheet
+        open={wantedSheetItem !== undefined}
+        item={wantedSheetItem ?? null}
         defaultSeason={season}
-        onCancel={() => setWantedDialogItem(undefined)}
+        onClose={() => setWantedSheetItem(undefined)}
         onSave={handleSaveWanted}
         onDelete={handleDeleteWanted}
       />
-      <FulfillWantedDialog
+      <FulfillWantedSheet
         item={fulfilling}
         locationId={isGlobalView ? null : scopeLocationId}
-        onCancel={() => setFulfilling(null)}
+        onClose={() => setFulfilling(null)}
         onConfirm={handleFulfill}
       />
-      <SeasonChangeoverDialog
-        visible={changeoverVisible}
+      <SeasonSheet
+        open={changeoverVisible}
         season={seasonMode}
-        onDismiss={() => {
+        onClose={() => {
           setChangeoverVisible(false);
           load();
         }}

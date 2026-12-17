@@ -42,7 +42,7 @@ SDK 57 tightened the `app.json` schema. Migrated in [`app.json`](../app.json):
 
 `reanimated-color-picker` v5 breaking changes (`adaptiveSpectrum` default flip, RGB
 `SliderProps` rename, PascalCase ColorKit types) do **not** touch this app's usage in
-[`ColorPickerField.tsx`](../src/components/ColorPickerField.tsx) — it only uses
+[`ZoneSheet.tsx`](../src/components/sheets/ZoneSheet.tsx) — it only uses
 `ColorPicker`, `Panel1`, `HueSlider`, `ColorPickerRef` and `onChangeJS`, all unchanged.
 
 No other source changes were needed. `react-native-gesture-handler`'s modern

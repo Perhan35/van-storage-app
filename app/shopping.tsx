@@ -1,20 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, ScrollView, StyleSheet, View } from "react-native";
 import { useFocusEffect, useNavigation, useRouter } from "expo-router";
-import { Divider, Icon, IconButton, List, Snackbar, Text } from "react-native-paper";
+import { Divider, Icon, IconButton, List, Text } from "react-native-paper";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
 import { useAppStore } from "../src/store/useAppStore";
 import { getShoppingData, ShoppingData, ShoppingItem } from "../src/db/repository";
-import { KitSeason, WantedItem } from "../src/db/database";
+import { WantedItem } from "../src/db/database";
 import { useAppTheme } from "../src/theme/useAppTheme";
 import { shopReason, shopReasonText } from "../src/utils/shopping";
-import { BuyItemDialog } from "../src/components/dialogs/BuyItemDialog";
-import { FulfillWantedDialog } from "../src/components/dialogs/FulfillWantedDialog";
-import { WantedItemDialog } from "../src/components/dialogs/WantedItemDialog";
-
-// Long enough to notice a wrong tap in a shop aisle.
-const UNDO_MS = 7000;
+import { BuyItemSheet } from "../src/components/sheets/BuyItemSheet";
+import { FulfillWantedSheet } from "../src/components/sheets/FulfillWantedSheet";
+import { WantedFormValues, WantedItemSheet } from "../src/components/sheets/WantedItemSheet";
+import { showToast } from "../src/components/sheets/base/overlayStore";
+import { showDeleted } from "../src/utils/itemDeletion";
 
 const reasonOf = (item: ShoppingItem) =>
   shopReason(
@@ -48,9 +47,7 @@ export default function ShoppingScreen() {
   const [buying, setBuying] = useState<ShoppingItem | null>(null);
   const [fulfilling, setFulfilling] = useState<WantedItem | null>(null);
   // undefined = closed, null = noting a new thing, else editing that one.
-  const [wantedDialogItem, setWantedDialogItem] = useState<WantedItem | null | undefined>(undefined);
-  const [done, setDone] = useState<{ text: string; undo: () => Promise<void> } | null>(null);
-  const [doneVisible, setDoneVisible] = useState(false);
+  const [wantedSheetItem, setWantedSheetItem] = useState<WantedItem | null | undefined>(undefined);
 
   const load = useCallback(async () => {
     try {
@@ -93,56 +90,42 @@ export default function ShoppingScreen() {
     await load();
   };
 
-  const announce = (text: string, undo: () => Promise<void>) => {
-    setDone({ text, undo });
-    setDoneVisible(true);
+  // What was bought, with "Annuler": long enough to notice a wrong tap in a
+  // shop aisle.
+  const announce = (name: string, total: number, undo: () => Promise<void>) =>
+    showToast(t("shop.done", { name, total }), () => run(undo));
+
+  const handleBuy = async (item: ShoppingItem, bought: number, keepOld: boolean) => {
+    const undo = await purchaseItem(item.id, bought, keepOld, reasonOf(item) === "unchecked");
+    await load();
+    return () => announce(item.name, (keepOld ? item.quantity : 0) + bought, undo);
   };
 
-  const handleBuy = (item: ShoppingItem, bought: number, keepOld: boolean) => {
-    setBuying(null);
-    run(async () => {
-      const undo = await purchaseItem(item.id, bought, keepOld, reasonOf(item) === "unchecked");
-      const total = (keepOld ? item.quantity : 0) + bought;
-      announce(t("shop.done", { name: item.name, total }), undo);
-    });
-  };
-
-  const handleFulfill = (
+  const handleFulfill = async (
     item: WantedItem,
     zoneId: string,
     outOfVan: boolean,
     quantity: number
   ) => {
-    setFulfilling(null);
+    const undo = await fulfillWantedItem(item, zoneId, outOfVan, quantity);
+    await load();
+    return () => announce(item.name, quantity, undo);
+  };
+
+  const handleSaveWanted = async (
+    editing: WantedItem | null,
+    { name, season, notes }: WantedFormValues
+  ) => {
+    if (editing) await updateWantedItem(editing.id, name, season, notes);
+    else await addWantedItem(name, season, notes);
+    await load();
+  };
+
+  const handleDeleteWanted = (item: WantedItem) =>
     run(async () => {
-      const undo = await fulfillWantedItem(item, zoneId, outOfVan, quantity);
-      announce(t("shop.done", { name: item.name, total: quantity }), undo);
+      const undo = await deleteWantedItem(item.id);
+      showDeleted(item.name, undo, load);
     });
-  };
-
-  const handleSaveWanted = (name: string, season: KitSeason, notes: string) => {
-    const editing = wantedDialogItem;
-    setWantedDialogItem(undefined);
-    run(() =>
-      editing
-        ? updateWantedItem(editing.id, name, season, notes)
-        : addWantedItem(name, season, notes)
-    );
-  };
-
-  const handleDeleteWanted = (item: WantedItem) => {
-    Alert.alert(t("zone.delete_alert", { name: item.name }), undefined, [
-      { text: t("map.cancel"), style: "cancel" },
-      {
-        text: t("zone.delete"),
-        style: "destructive",
-        onPress: () => {
-          setWantedDialogItem(undefined);
-          run(() => deleteWantedItem(item.id));
-        },
-      },
-    ]);
-  };
 
   const openItem = async (item: ShoppingItem) => {
     // The zone screen only knows the active location's zones. The overview
@@ -241,7 +224,7 @@ export default function ShoppingScreen() {
                 item.name,
                 item.notes ? `${season} · ${item.notes}` : season,
                 () => setFulfilling(item),
-                () => setWantedDialogItem(item)
+                () => setWantedSheetItem(item)
               );
             })}
           </>
@@ -252,44 +235,30 @@ export default function ShoppingScreen() {
             <List.Item
               title={t("kit.add_missing")}
               titleStyle={{ color: palette.kitVan, fontWeight: "500" }}
-              onPress={() => setWantedDialogItem(null)}
+              onPress={() => setWantedSheetItem(null)}
               left={(props) => <List.Icon {...props} icon="plus" color={palette.kitVan} />}
             />
           </View>
         )}
       </ScrollView>
 
-      <Snackbar
-        visible={doneVisible}
-        duration={UNDO_MS}
-        onDismiss={() => setDoneVisible(false)}
-        action={{
-          label: t("nav.undo"),
-          onPress: () => {
-            if (done) run(done.undo);
-          },
-        }}
-      >
-        {done?.text ?? ""}
-      </Snackbar>
-
-      <BuyItemDialog
+      <BuyItemSheet
         item={buying}
         unchecked={!!buying && reasonOf(buying) === "unchecked"}
-        onCancel={() => setBuying(null)}
+        onClose={() => setBuying(null)}
         onConfirm={handleBuy}
       />
-      <FulfillWantedDialog
+      <FulfillWantedSheet
         item={fulfilling}
         locationId={scopeLocationId}
-        onCancel={() => setFulfilling(null)}
+        onClose={() => setFulfilling(null)}
         onConfirm={handleFulfill}
       />
-      <WantedItemDialog
-        visible={wantedDialogItem !== undefined}
-        item={wantedDialogItem ?? null}
+      <WantedItemSheet
+        open={wantedSheetItem !== undefined}
+        item={wantedSheetItem ?? null}
         defaultSeason={seasonMode}
-        onCancel={() => setWantedDialogItem(undefined)}
+        onClose={() => setWantedSheetItem(undefined)}
         onSave={handleSaveWanted}
         onDelete={handleDeleteWanted}
       />

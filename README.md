@@ -12,13 +12,13 @@ The app was built specifically for a **Citroën Jumpy / T&T Vans Aventourer** co
 - **Zones** — create, name, color, move, resize, split, and delete zones directly on the map (Edit mode), with magnetic edge-snapping while dragging/resizing and a per-zone fill-opacity control
 - **Items** — add items to a zone, edit them, move them between zones, attach free-text notes
 - **Out-of-van tracking** — mark items as "currently outside the van" so you can see at a glance what's been unpacked, with a dedicated screen filterable by zone and season
-- **Seasonal items** — tag items as summer/winter/none and switch the app's season mode from Settings; a changeover dialog walks you through what to load in and take out of the van (its Settings button shows how many of each)
+- **Seasonal items** — tag items as summer/winter/none and switch the app's season mode from Settings; a changeover sheet walks you through what to load in and take out of the van (its Settings button shows how many of each)
 - **Season kit** — a header button (snowflake / sun) opens your winter or summer kit: what's in the van, what's still at home (load one or all), and a list of things you still need to get (opened from a location it covers that location only, from the overview every location); "Got it" turns a missing thing into a real item in the zone you pick. Missing things also show, greyed out, in search
 - **Quantities** — an item can have a quantity, shown as a "×4" badge on its row; tap the badge to change it. Each item can also have a minimum, below which it needs buying
 - **Shopping list** — a header cart, shown only when there's something to buy, opens one list of everything to get: items down to their minimum, items marked "To buy" by hand, unchecked items of the checklist zones you choose, and the season kit's missing things. Ticking one asks how many you bought and puts them away, with an undo
 - **Long titles** — when a location's name (or, with the cart showing, the app's) doesn't fit beside the header buttons, they fold behind ⋮; pressing it unrolls them over the title, and they fold back after 5 seconds. A title that still doesn't fit scrolls. Settings choose which buttons always stay visible
 - **Checklists** — mark a zone as a checklist (e.g. a packing list) so its items can be individually checked off, with a one-tap reset for the whole zone
-- **Expiration tracking** — set an expiration date and reminder lead time (in days) per item; a startup dialog surfaces anything expired or expiring soon, and Settings has a full expiration overview, its button already counting what's expired, expiring soon and up to date
+- **Expiration tracking** — set an expiration date and reminder lead time (in days) per item; a startup sheet surfaces anything expired or expiring soon, and Settings has a full expiration overview, its button already counting what's expired, expiring soon and up to date
 - **Push notification reminders** — local notifications are scheduled automatically ahead of each item's expiration date (device build only, not on web or in Expo Go)
 - **Swipe actions** — swipe items left/right in zone and search views to toggle out-of-van status or (in checklist zones) checked status
 - **Search** — full-text search across item names and notes, with the same swipe actions as the zone view
@@ -64,25 +64,28 @@ my-inventory-app/
 │   │   ├── ZoneEditOverlay.tsx           # Drag/resize zone in edit mode (with edge snapping)
 │   │   ├── ZoomableContainer.tsx         # Pinch-zoom + pan wrapper
 │   │   ├── ItemCountBadge.tsx            # Item count badge
-│   │   ├── ColorPickerField.tsx          # Zone color picker
-│   │   ├── ExpirationField.tsx           # Expiration date + reminder-days picker
 │   │   ├── SettingsShortcutCard.tsx      # Settings button with live counts (season, expiration)
-│   │   ├── QuantityField.tsx             # Quantity + minimum, in both item dialogs
 │   │   ├── Stepper.tsx                   # − / number / + control
 │   │   ├── AnimatedCheckbox.tsx          # Checklist checkbox animation
 │   │   ├── AnimatedCheckRow.tsx          # Row highlight when checked
 │   │   ├── AnimatedOutOfVanRow.tsx       # Row highlight when marked out-of-van
 │   │   ├── seasonIcon.ts / expirationIcon.ts  # Icon/color helpers for season & expiration state
-│   │   ├── dialogs/
-│   │   │   ├── AddItemDialog.tsx         # Create item (zone picker, season, expiration)
-│   │   │   ├── EditItemDialog.tsx        # Edit item
-│   │   │   ├── QuantityDialog.tsx        # Change a quantity from the "×4" badge
-│   │   │   ├── BuyItemDialog.tsx         # How many were bought, is the old one empty
-│   │   │   ├── CreateZoneDialog.tsx / EditZoneDialog.tsx  # Zone create/edit (color, opacity, checklist)
-│   │   │   ├── SeasonChangeoverDialog.tsx     # Guided summer/winter swap
-│   │   │   ├── WantedItemDialog.tsx      # Note / edit a thing still needed for a season kit
-│   │   │   ├── FulfillWantedDialog.tsx   # "Got it": pick the zone for a newly owned thing
-│   │   │   └── ExpirationOverviewDialog.tsx   # Expired / expiring-soon / up-to-date item list
+│   │   ├── sheets/                       # Every modal of the app, as bottom sheets
+│   │   │   ├── ItemSheet.tsx             # Item form (zone, "inside", date and reminder pages)
+│   │   │   ├── EditItemSheet.tsx         # Item form on an existing item: save, move, delete
+│   │   │   ├── PickPlaceSheets.tsx       # "Put in…" and "Move to"
+│   │   │   ├── ParentPickList.tsx        # Items another one can be stored in
+│   │   │   ├── QuantitySheet.tsx         # Change a quantity from the "×4" badge
+│   │   │   ├── BuyItemSheet.tsx          # How many were bought, is the old one empty
+│   │   │   ├── ZoneSheet.tsx             # Zone create/edit (color, fill, checklist)
+│   │   │   ├── LocationSheet.tsx         # Location create/edit (template cards, icon grid)
+│   │   │   ├── InscriptionSheet.tsx      # Rename / hide a map label
+│   │   │   ├── SeasonSheet.tsx           # Guided summer/winter swap, with its progress
+│   │   │   ├── WantedItemSheet.tsx       # Note / edit a thing still needed for a season kit
+│   │   │   ├── FulfillWantedSheet.tsx    # "Got it": pick the zone for a newly owned thing
+│   │   │   ├── ExpirationSheet.tsx       # Expired / expiring-soon / up-to-date item list
+│   │   │   ├── BackupReminderSheet.tsx   # "Time to back up"
+│   │   │   └── base/                     # AppSheet (frame, unsaved changes), questions, undo message, form rows
 │   │   └── game/                         # Trivia game UI (HUD, question banner, answers, feedback)
 │   ├── db/
 │   │   ├── database.ts                   # SQLite open + types
@@ -131,7 +134,7 @@ All data is stored in a single SQLite file managed by `expo-sqlite`. There is no
 3. Toggling **Edit mode** from the header replaces the read-only zone overlays with draggable/resizable handles ([src/components/ZoneEditOverlay.tsx](src/components/ZoneEditOverlay.tsx)), snapping to nearby edges, and disables zoom so the layout can be freely rearranged.
 4. Items with an `expiration_date` get a local notification scheduled via [src/notifications/reminders.ts](src/notifications/reminders.ts), fired `reminder_days` before the date; the store resyncs all reminders whenever items or the reminders-enabled setting change. On startup, if anything is expired or expiring soon, an overview dialog pops up automatically.
 5. Zones flagged as a **checklist** let items be checked off via swipe or tap, with progress reset from the zone header once everything's been used.
-6. Setting the app's **season mode** (Settings) filters/highlights seasonal items and offers a guided changeover dialog for swapping summer/winter gear.
+6. Setting the app's **season mode** (Settings) filters/highlights seasonal items and offers a guided changeover sheet for swapping summer/winter gear.
 7. Backups go through [app/settings.tsx](app/settings.tsx): export dumps all tables to a JSON file (shared via the system share sheet on device, downloaded as a file on web); import wipes the current data and replays the JSON.
 
 ## Easter egg

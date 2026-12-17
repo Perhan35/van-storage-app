@@ -2,8 +2,6 @@ import React, { useEffect, useState, useCallback, useRef, useMemo } from "react"
 import {
   View,
   StyleSheet,
-  Alert,
-  ScrollView,
   FlatList,
   Platform,
   useWindowDimensions,
@@ -15,28 +13,25 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   Text,
   IconButton,
-  List,
   Divider,
-  Dialog,
-  Portal,
   FAB,
 } from "react-native-paper";
 import { useAppStore } from "../../src/store/useAppStore";
 import { listItemsForZone } from "../../src/db/repository";
-import { Item, ItemInput } from "../../src/db/database";
+import { Item } from "../../src/db/database";
 import { DEFAULT_LOCATION_ICON } from "../../src/db/templates";
 import { useTranslation } from "react-i18next";
 import { useAppTheme } from "../../src/theme/useAppTheme";
 import { getReadableTextColor } from "../../src/utils/color";
-import { EditItemDialog } from "../../src/components/dialogs/EditItemDialog";
-import { EditZoneDialog } from "../../src/components/dialogs/EditZoneDialog";
-import { AddItemDialog } from "../../src/components/dialogs/AddItemDialog";
-import { QuantityDialog } from "../../src/components/dialogs/QuantityDialog";
+import { EditItemSheet } from "../../src/components/sheets/EditItemSheet";
+import { ItemFormValues, ItemSheet } from "../../src/components/sheets/ItemSheet";
+import { MoveToSheet, StoreInSheet } from "../../src/components/sheets/PickPlaceSheets";
+import { QuantitySheet } from "../../src/components/sheets/QuantitySheet";
+import { ZoneFormValues, ZoneSheet } from "../../src/components/sheets/ZoneSheet";
+import { askConfirm, showToast } from "../../src/components/sheets/base/overlayStore";
 import { ItemRow } from "../../src/components/ItemRow";
 import { plusIcon, tagFabStyle } from "../../src/components/AddFab";
 import { ContextMenu } from "../../src/components/ContextMenu";
-import { ParentOptionList } from "../../src/components/ParentPickerField";
-import { DeleteItemMode } from "../../src/db/repository";
 import {
   ancestorsOf,
   applyChecked,
@@ -48,6 +43,7 @@ import {
   parentOptions,
 } from "../../src/utils/itemTree";
 import { shopReason, shopReasonText } from "../../src/utils/shopping";
+import { askItemDeletion, runItemDeletion } from "../../src/utils/itemDeletion";
 import { loadExpandedItemIds, saveExpandedItemIds } from "../../src/utils/expandedItems";
 
 // How long a freshly-checked item stays put before sliding to the bottom.
@@ -99,8 +95,6 @@ export default function ZoneDetailScreen() {
     (s) => s.locations.find((l) => l.id === s.activeLocationId)?.icon ?? DEFAULT_LOCATION_ICON
   );
   const addItem = useAppStore((s) => s.addItem);
-  const deleteItem = useAppStore((s) => s.deleteItem);
-  const updateItem = useAppStore((s) => s.updateItem);
   const moveItem = useAppStore((s) => s.moveItem);
   const setItemParent = useAppStore((s) => s.setItemParent);
   const setItemOutOfVan = useAppStore((s) => s.setItemOutOfVan);
@@ -124,7 +118,7 @@ export default function ZoneDetailScreen() {
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const [expandedLoaded, setExpandedLoaded] = useState(false);
   const [editingItem, setEditingItem] = useState<Item | null>(null);
-  // By id: the dialog edits the item live, so it has to follow the list.
+  // By id: the sheet edits the item live, so it has to follow the list.
   const [quantityItemId, setQuantityItemId] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ item: Item; x: number; y: number } | null>(null);
   const [movingItem, setMovingItem] = useState<Item | null>(null);
@@ -313,43 +307,32 @@ export default function ZoneDetailScreen() {
   // them as deps) so that effect doesn't rebuild the header on every render —
   // a plain function here would get a new identity each time regardless of
   // whether anything the header shows actually changed.
-  const handleResetChecklist = useCallback(() => {
+  const handleResetChecklist = useCallback(async () => {
     if (!id) return;
-    Alert.alert(t("zone.reset_checklist"), t("zone.reset_checklist_confirm"), [
-      { text: t("map.cancel"), style: "cancel" },
-      {
-        text: t("zone.reset_checklist"),
-        onPress: async () => {
-          await resetChecklist(id);
-          await loadItems();
-        },
-      },
-    ]);
+    const confirmed = await askConfirm({
+      title: t("zone.reset_checklist_confirm"),
+      confirmLabel: t("zone.reset_checklist_btn"),
+      cancelLabel: t("map.cancel"),
+    });
+    if (!confirmed) return;
+    await resetChecklist(id);
+    await loadItems();
   }, [id, t, resetChecklist, loadItems]);
 
-  const handleSplitZone = useCallback(() => {
+  const handleSplitZone = useCallback(async () => {
     if (!zone) return;
     const { w, h } = zone.geometry;
     const direction = w >= h ? t("zone.split_left_right") : t("zone.split_top_bottom");
-    Alert.alert(
-      t("zone.split_zone_alert_title"),
-      t("zone.split_zone_alert_text", { name: zone.name, direction }),
-      [
-        { text: t("map.cancel"), style: "cancel" },
-        {
-          text: t("zone.split_confirm"),
-          onPress: async () => {
-            if (id) {
-              const newZoneId = await splitZone(id);
-              if (newZoneId) {
-                router.replace(`/zone/${newZoneId}`);
-              }
-            }
-          },
-        },
-      ]
-    );
-  }, [zone, t, id, splitZone, router]);
+    const confirmed = await askConfirm({
+      title: t("zone.split_zone_alert_title", { name: zone.name }),
+      message: t("zone.split_zone_alert_text", { direction }),
+      confirmLabel: t("zone.split_confirm"),
+      cancelLabel: t("map.cancel"),
+    });
+    if (!confirmed) return;
+    const newZoneId = await splitZone(zone.id);
+    if (newZoneId) router.replace(`/zone/${newZoneId}`);
+  }, [zone, t, splitZone, router]);
 
   // Narrowed to the two primitives the header actually reads (a count and a
   // boolean) rather than the whole `items` array: `items` is replaced wholesale
@@ -426,7 +409,7 @@ export default function ZoneDetailScreen() {
             icon="call-split"
             size={20}
             iconColor={zoneHeaderTint}
-            accessibilityLabel={t("zone.split_zone_alert_title")}
+            accessibilityLabel={t("zone.split_zone")}
             onPress={handleSplitZone}
           />
           <IconButton
@@ -457,56 +440,34 @@ export default function ZoneDetailScreen() {
     setAddItemVisible(true);
   };
 
-  const handleCreateItem = async (
-    targetZoneId: string,
-    input: ItemInput,
-    parentId: string | null
-  ) => {
-    await addItem(targetZoneId, input, parentId);
-    setAddItemVisible(false);
+  const storedInToast = (zoneId: string) =>
+    showToast(t("zone.stored_in", { name: zones.find((z) => z.id === zoneId)?.name ?? "" }));
+
+  const handleCreateItem = async ({ zoneId, parentId, input }: ItemFormValues) => {
+    await addItem(zoneId, input, parentId);
+    if (zoneId !== id) return () => storedInToast(zoneId);
     // Open the group it went into, so the new item shows up.
     revealItems([parentId]);
     await loadItems();
   };
 
-  const handleDeleteItem = (item: Item) => {
+  const forgetExpanded = (removedIds: string[]) =>
+    updateExpanded((prev) => {
+      if (!removedIds.some((itemId) => prev.has(itemId))) return prev;
+      const next = new Set(prev);
+      removedIds.forEach((itemId) => next.delete(itemId));
+      return next;
+    });
+
+  const handleDeleteItem = async (item: Item) => {
     setMenu(null);
-    const contentCount = tree.contentCounts.get(item.id) ?? 0;
-    const runDelete = async (mode: DeleteItemMode) => {
-      const removed =
-        mode === "all"
-          ? [item.id, ...descendantsOf(item.id, tree.children).map((d) => d.id)]
-          : [item.id];
-      updateExpanded((prev) => {
-        if (!removed.some((id) => prev.has(id))) return prev;
-        const next = new Set(prev);
-        removed.forEach((id) => next.delete(id));
-        return next;
-      });
-      await deleteItem(item.id, mode);
-      await loadItems();
-    };
-    if (contentCount === 0) {
-      Alert.alert(t("zone.delete"), t("zone.delete_alert", { name: item.name }), [
-        { text: t("map.cancel"), style: "cancel" },
-        { text: t("zone.delete"), style: "destructive", onPress: () => runDelete("all") },
-      ]);
-      return;
-    }
-    // A group: ask every time what happens to what's inside it.
-    Alert.alert(
-      t("zone.delete_alert", { name: item.name }),
-      t("zone.delete_group_text", { count: contentCount }),
-      [
-        { text: t("map.cancel"), style: "cancel" },
-        { text: t("zone.delete_keep_contents"), onPress: () => runDelete("keep") },
-        { text: t("zone.delete_with_contents"), style: "destructive", onPress: () => runDelete("all") },
-      ]
-    );
+    const deletion = await askItemDeletion(item);
+    if (!deletion) return;
+    forgetExpanded(deletion.removedIds);
+    await runItemDeletion(deletion, loadItems);
   };
 
   const handleSetParent = async (item: Item, parentId: string | null) => {
-    setStoringItem(null);
     if (parentId === item.parent_id) return;
     await setItemParent(item.id, parentId);
     // Keep the item in sight: open the group it went into.
@@ -514,20 +475,8 @@ export default function ZoneDetailScreen() {
     await loadItems();
   };
 
-  const handleSaveEdit = async (input: ItemInput, parentId?: string | null) => {
-    if (!editingItem) return;
-    await updateItem(editingItem.id, input);
-    if (parentId !== undefined && parentId !== editingItem.parent_id) {
-      await setItemParent(editingItem.id, parentId);
-      revealItems([parentId]);
-    }
-    setEditingItem(null);
-    await loadItems();
-  };
-
-  const handleMoveItem = async (itemId: string, newZoneId: string) => {
-    await moveItem(itemId, newZoneId);
-    setMovingItem(null);
+  const handleMoveItem = async (item: Item, newZoneId: string) => {
+    await moveItem(item.id, newZoneId);
     await loadItems();
   };
 
@@ -653,37 +602,30 @@ export default function ZoneDetailScreen() {
     setHighlightedItemId(null);
   }, []);
 
-  const handleSaveZone = async (
-    name: string,
-    color: string,
-    fillOpacity: number,
-    checklist: boolean,
-    shopUnchecked: boolean
-  ) => {
+  const handleSaveZone = async (values: ZoneFormValues) => {
     if (!id) return;
+    const { name, color, fillOpacity, checklist, shopUnchecked } = values;
     await updateZone(id, name, color, fillOpacity, checklist, shopUnchecked);
-    setZoneEditVisible(false);
   };
 
-  const handleDeleteZone = () => {
-    Alert.alert(
-      t("zone.delete_zone_alert_title"),
-      t("zone.delete_zone_alert_text"),
-      [
-        { text: t("map.cancel"), style: "cancel" },
-        {
-          text: t("zone.delete"),
-          style: "destructive",
-          onPress: async () => {
-            if (id) {
-              setZoneEditVisible(false);
-              await deleteZone(id);
-              router.back();
-            }
-          },
-        },
-      ]
-    );
+  const handleDeleteZone = async () => {
+    if (!zone) return false;
+    const count = items.length;
+    const confirmed = await askConfirm({
+      title: t("zone.delete_alert", { name: zone.name }),
+      message: count > 0 ? t("zone.delete_zone_alert_text", { count }) : undefined,
+      confirmLabel: t("zone.delete_zone"),
+      cancelLabel: t("map.cancel"),
+      danger: true,
+    });
+    if (!confirmed) return false;
+    // Once the sheet is gone: this screen empties as soon as its zone does.
+    return async () => {
+      // Read first: the user may have left already, while the sheet was closing.
+      const stillHere = navigation.isFocused();
+      await deleteZone(zone.id);
+      if (stillHere) router.back();
+    };
   };
 
   if (!zone) {
@@ -698,8 +640,6 @@ export default function ZoneDetailScreen() {
     .filter((z) => z.id !== id)
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
 
-  const addParentOptions = addItemVisible ? parentOptions(items, null) : [];
-  const editParentOptions = editingItem ? parentOptions(items, editingItem.id) : undefined;
   const storeParentOptions = storingItem ? parentOptions(items, storingItem.id) : [];
 
   const screenBackground = zoneColorFullScreen ? zone.color + "26" : palette.surface;
@@ -889,90 +829,54 @@ export default function ZoneDetailScreen() {
         accessibilityLabel={t("zone.add_item")}
       />
 
-      <AddItemDialog
-        visible={addItemVisible}
+      <ItemSheet
+        open={addItemVisible}
+        item={null}
         zones={zones}
-        zoneId={id ?? ""}
-        zoneLocked
-        parentOptions={addParentOptions}
+        initialZoneId={zone.id}
         initialParentId={addParentId}
-        onCancel={() => setAddItemVisible(false)}
+        onClose={() => setAddItemVisible(false)}
         onSave={handleCreateItem}
       />
 
-      <EditItemDialog
+      <EditItemSheet
         item={editingItem}
-        parentOptions={editParentOptions}
-        currentParentName={
-          editingItem?.parent_id ? tree.byId.get(editingItem.parent_id)?.name : undefined
-        }
-        onCancel={() => setEditingItem(null)}
-        onSave={handleSaveEdit}
+        zones={zones}
+        onClose={() => setEditingItem(null)}
+        reload={loadItems}
+        onParentChanged={(parentId) => revealItems([parentId])}
+        onRemoved={forgetExpanded}
       />
 
-      <QuantityDialog
+      <QuantitySheet
         item={(quantityItemId && tree.byId.get(quantityItemId)) || null}
         onChangeQuantity={handleChangeQuantity}
         onToggleToBuy={handleToggleToBuy}
-        onDismiss={() => setQuantityItemId(null)}
+        onClose={() => setQuantityItemId(null)}
       />
 
-      <EditZoneDialog
+      <ZoneSheet
+        open={zoneEditVisible}
         zone={zone}
-        visible={zoneEditVisible}
-        onCancel={() => setZoneEditVisible(false)}
+        onClose={() => setZoneEditVisible(false)}
         onSave={handleSaveZone}
         onDelete={handleDeleteZone}
       />
 
-      <Portal>
-        {/* "Ranger dans…": store an item inside another one of this zone */}
-        <Dialog visible={!!storingItem} onDismiss={() => setStoringItem(null)}>
-          <Dialog.Title>{t("zone.store_in_title", { name: storingItem?.name ?? "" })}</Dialog.Title>
-          <Dialog.ScrollArea style={styles.scrollArea}>
-            <ScrollView>
-              {!!storingItem && (
-                <ParentOptionList
-                  options={storeParentOptions}
-                  selectedId={storingItem.parent_id ?? null}
-                  onPick={(parentId) => handleSetParent(storingItem, parentId)}
-                />
-              )}
-            </ScrollView>
-          </Dialog.ScrollArea>
-        </Dialog>
-      </Portal>
+      <StoreInSheet
+        item={storingItem}
+        options={storeParentOptions}
+        onClose={() => setStoringItem(null)}
+        onPick={handleSetParent}
+      />
 
-      <Portal>
-        {/* Move item dialog */}
-        <Dialog
-          visible={!!movingItem}
-          onDismiss={() => setMovingItem(null)}
-        >
-          <Dialog.Title>{t("zone.move_to")}</Dialog.Title>
-          <Dialog.ScrollArea style={styles.scrollArea}>
-            <ScrollView>
-              {otherZones.map((z) => (
-                <List.Item
-                  key={z.id}
-                  title={z.name}
-                  left={() => (
-                    <View
-                      style={[
-                        styles.zoneColorDot,
-                        { backgroundColor: z.color },
-                      ]}
-                    />
-                  )}
-                  onPress={() => {
-                    if (movingItem) handleMoveItem(movingItem.id, z.id);
-                  }}
-                />
-              ))}
-            </ScrollView>
-          </Dialog.ScrollArea>
-        </Dialog>
-      </Portal>
+      <MoveToSheet
+        item={movingItem}
+        zoneName={zone.name}
+        zones={otherZones}
+        onClose={() => setMovingItem(null)}
+        onPick={handleMoveItem}
+      />
     </View>
   );
 }
@@ -989,14 +893,6 @@ const styles = StyleSheet.create({
   headerActions: { flexDirection: "row", alignItems: "center" },
   listContent: { paddingBottom: 120 },
   completedHeader: { paddingHorizontal: 16, paddingTop: 20, paddingBottom: 6 },
-  scrollArea: { maxHeight: 400 },
-  zoneColorDot: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    marginLeft: 8,
-    alignSelf: "center",
-  },
   fab: {
     position: "absolute",
     right: 16,

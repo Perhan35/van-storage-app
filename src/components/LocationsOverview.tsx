@@ -4,7 +4,6 @@ import {
   Pressable,
   StyleSheet,
   ScrollView,
-  Alert,
   GestureResponderEvent,
   RefreshControl,
   useWindowDimensions,
@@ -15,7 +14,8 @@ import { Text, IconButton, Icon } from "react-native-paper";
 import { useTranslation } from "react-i18next";
 import { useAppStore } from "../store/useAppStore";
 import { LocationOutline } from "./LocationOutline";
-import { RenameLocationDialog } from "./dialogs/RenameLocationDialog";
+import { LocationFormValues, LocationSheet } from "./sheets/LocationSheet";
+import { askConfirm } from "./sheets/base/overlayStore";
 import { ContextMenu } from "./ContextMenu";
 import { useAppTheme } from "../theme/useAppTheme";
 import { Rect } from "./locationTransition";
@@ -47,7 +47,7 @@ export function LocationsOverview({ onSelectLocation, onCreateNew }: Props) {
   const reloadZonesByLocation = useAppStore((s) => s.reloadZonesByLocation);
   // Long-press context menu, anchored at the touch point (#7).
   const [menu, setMenu] = useState<{ location: Location; x: number; y: number } | null>(null);
-  const [renaming, setRenaming] = useState<Location | null>(null);
+  const [editing, setEditing] = useState<Location | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
   const handleRefresh = async () => {
@@ -88,9 +88,8 @@ export function LocationsOverview({ onSelectLocation, onCreateNew }: Props) {
     });
   };
 
-  const handleRename = (locationId: string, name: string, icon: string) => {
-    renameLocation(locationId, name, icon);
-    setRenaming(null);
+  const handleSaveLocation = async ({ name, icon }: LocationFormValues) => {
+    if (editing) await renameLocation(editing.id, name, icon);
   };
 
   // Open the location and drop straight into reshaping its outline. Activating
@@ -102,152 +101,151 @@ export function LocationsOverview({ onSelectLocation, onCreateNew }: Props) {
     enterOutlineEditMode();
   };
 
-  const confirmDelete = (location: Location) => {
+  const confirmDelete = async (location: Location) => {
     setMenu(null);
-    Alert.alert(
-      t("location.delete_confirm_title"),
-      t("location.delete_confirm_text", { name: location.name }),
-      [
-        { text: t("map.cancel"), style: "cancel" },
-        {
-          text: t("location.delete"),
-          style: "destructive",
-          onPress: () => deleteLocation(location.id),
-        },
-      ]
-    );
+    const confirmed = await askConfirm({
+      title: t("zone.delete_alert", { name: location.name }),
+      message: t("location.delete_confirm_text"),
+      confirmLabel: t("location.delete_btn"),
+      cancelLabel: t("map.cancel"),
+      danger: true,
+    });
+    if (confirmed) await deleteLocation(location.id);
   };
 
   return (
-    <ScrollView
-      contentContainerStyle={styles.grid}
-      style={{ backgroundColor: palette.background }}
-      refreshControl={
-        <RefreshControl
-          refreshing={refreshing}
-          onRefresh={handleRefresh}
-          tintColor={palette.primary}
-          colors={[palette.primary]}
-        />
-      }
-    >
-      {locations.map((loc) => (
+    <>
+      <ScrollView
+        contentContainerStyle={styles.grid}
+        style={{ backgroundColor: palette.background }}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            tintColor={palette.primary}
+            colors={[palette.primary]}
+          />
+        }
+      >
+        {locations.map((loc) => (
+          <Pressable
+            key={loc.id}
+            onPress={() => handleTilePress(loc.id)}
+            onLongPress={(e) => {
+              triggerHaptic();
+              openMenu(loc, e);
+            }}
+            style={[
+              styles.tile,
+              tileDimensions,
+              { backgroundColor: palette.surface, borderColor: palette.divider },
+            ]}
+          >
+            <View
+              ref={(node) => {
+                planRefs.current[loc.id] = node;
+              }}
+              collapsable={false}
+              style={styles.tilePlan}
+            >
+              <Svg
+                viewBox={`0 0 ${loc.outline.w} ${loc.outline.h}`}
+                style={styles.tileSvg}
+              >
+                <LocationOutline outline={loc.outline} />
+                {(zonesByLocation[loc.id] ?? []).map((zone) => (
+                  <SvgRect
+                    key={zone.id}
+                    x={zone.geometry.x}
+                    y={zone.geometry.y}
+                    width={zone.geometry.w}
+                    height={zone.geometry.h}
+                    rx={6}
+                    ry={6}
+                    fill={zone.color || DEFAULT_ZONE_COLOR}
+                    opacity={zone.fill_opacity ?? 0.4}
+                  />
+                ))}
+              </Svg>
+            </View>
+            <View style={styles.tileLabelRow}>
+              <Icon source={loc.icon} size={16} color={palette.onSurfaceVariant} />
+              <Text
+                variant="bodyMedium"
+                numberOfLines={1}
+                style={[styles.tileLabel, { color: palette.onSurface }]}
+              >
+                {loc.name}
+              </Text>
+            </View>
+          </Pressable>
+        ))}
         <Pressable
-          key={loc.id}
-          onPress={() => handleTilePress(loc.id)}
-          onLongPress={(e) => {
-            triggerHaptic();
-            openMenu(loc, e);
-          }}
+          onPress={onCreateNew}
           style={[
             styles.tile,
             tileDimensions,
-            { backgroundColor: palette.surface, borderColor: palette.divider },
+            styles.newTile,
+            { backgroundColor: palette.surfaceVariant, borderColor: palette.divider },
           ]}
         >
-          <View
-            ref={(node) => {
-              planRefs.current[loc.id] = node;
-            }}
-            collapsable={false}
-            style={styles.tilePlan}
+          <IconButton icon="plus" size={32} iconColor={palette.primary} />
+          <Text
+            variant="bodyMedium"
+            style={{ color: palette.onSurfaceVariant, textAlign: "center" }}
           >
-            <Svg
-              viewBox={`0 0 ${loc.outline.w} ${loc.outline.h}`}
-              style={styles.tileSvg}
-            >
-              <LocationOutline outline={loc.outline} />
-              {(zonesByLocation[loc.id] ?? []).map((zone) => (
-                <SvgRect
-                  key={zone.id}
-                  x={zone.geometry.x}
-                  y={zone.geometry.y}
-                  width={zone.geometry.w}
-                  height={zone.geometry.h}
-                  rx={6}
-                  ry={6}
-                  fill={zone.color || DEFAULT_ZONE_COLOR}
-                  opacity={zone.fill_opacity ?? 0.4}
-                />
-              ))}
-            </Svg>
-          </View>
-          <View style={styles.tileLabelRow}>
-            <Icon source={loc.icon} size={16} color={palette.onSurfaceVariant} />
-            <Text
-              variant="bodyMedium"
-              numberOfLines={1}
-              style={[styles.tileLabel, { color: palette.onSurface }]}
-            >
-              {loc.name}
-            </Text>
-          </View>
+            {t("location.new")}
+          </Text>
         </Pressable>
-      ))}
-      <Pressable
-        onPress={onCreateNew}
-        style={[
-          styles.tile,
-          tileDimensions,
-          styles.newTile,
-          { backgroundColor: palette.surfaceVariant, borderColor: palette.divider },
-        ]}
-      >
-        <IconButton icon="plus" size={32} iconColor={palette.primary} />
-        <Text
-          variant="bodyMedium"
-          style={{ color: palette.onSurfaceVariant, textAlign: "center" }}
-        >
-          {t("location.new")}
-        </Text>
-      </Pressable>
 
-      <ContextMenu
-        visible={!!menu}
-        onDismiss={() => setMenu(null)}
-        anchor={menu ? { x: menu.x, y: menu.y } : { x: 0, y: 0 }}
-        header={
-          menu
-            ? {
-                title: menu.location.name,
-                icon: menu.location.icon,
-                subtitle: t("location.kind_label"),
-              }
-            : undefined
-        }
-        items={
-          menu
-            ? [
-                {
-                  icon: "pencil",
-                  label: t("location.edit"),
-                  onPress: () => setRenaming(menu.location),
-                },
-                {
-                  icon: "vector-polygon",
-                  label: t("location.edit_outline"),
-                  onPress: () => handleEditOutline(menu.location),
-                },
-                {
-                  icon: "delete",
-                  label: t("location.delete"),
-                  tone: "danger",
-                  dividerBefore: true,
-                  // Never delete the last remaining location.
-                  disabled: locations.length <= 1,
-                  onPress: () => confirmDelete(menu.location),
-                },
-              ]
-            : []
-        }
-      />
+        <ContextMenu
+          visible={!!menu}
+          onDismiss={() => setMenu(null)}
+          anchor={menu ? { x: menu.x, y: menu.y } : { x: 0, y: 0 }}
+          header={
+            menu
+              ? {
+                  title: menu.location.name,
+                  icon: menu.location.icon,
+                  subtitle: t("location.kind_label"),
+                }
+              : undefined
+          }
+          items={
+            menu
+              ? [
+                  {
+                    icon: "pencil",
+                    label: t("location.edit"),
+                    onPress: () => setEditing(menu.location),
+                  },
+                  {
+                    icon: "vector-polygon",
+                    label: t("location.edit_outline"),
+                    onPress: () => handleEditOutline(menu.location),
+                  },
+                  {
+                    icon: "delete",
+                    label: t("location.delete"),
+                    tone: "danger",
+                    dividerBefore: true,
+                    // Never delete the last remaining location.
+                    disabled: locations.length <= 1,
+                    onPress: () => confirmDelete(menu.location),
+                  },
+                ]
+              : []
+          }
+        />
+      </ScrollView>
 
-      <RenameLocationDialog
-        location={renaming}
-        onCancel={() => setRenaming(null)}
-        onSave={handleRename}
+      <LocationSheet
+        open={!!editing}
+        location={editing}
+        onClose={() => setEditing(null)}
+        onSave={handleSaveLocation}
       />
-    </ScrollView>
+    </>
   );
 }
 

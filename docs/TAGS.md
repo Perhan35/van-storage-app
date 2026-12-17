@@ -218,8 +218,8 @@ Compatibility:
 ### 8.1 Tag picker (add / edit item)
 
 New `src/components/TagPicker.tsx`, used in
-[AddItemDialog.tsx](../src/components/dialogs/AddItemDialog.tsx) and
-[EditItemDialog.tsx](../src/components/dialogs/EditItemDialog.tsx).
+[ItemSheet.tsx](../src/components/sheets/ItemSheet.tsx) and
+[EditItemSheet.tsx](../src/components/sheets/EditItemSheet.tsx).
 
 - A wrapping row of Paper `Chip`s, one per tag, selectable (`selected`), with the tag's
   colour and icon.
@@ -464,7 +464,7 @@ The project has no test suite; type-checking is the only automated guard.
 | [app/zone/[id].tsx](../app/zone/%5Bid%5D.tsx) | load tag map, pass to rows |
 | [app/out-of-van.tsx](../app/out-of-van.tsx) | show tags |
 | [src/components/ItemRow.tsx](../src/components/ItemRow.tsx) · [SearchResultRow.tsx](../src/components/SearchResultRow.tsx) | tag display |
-| [AddItemDialog.tsx](../src/components/dialogs/AddItemDialog.tsx) · [EditItemDialog.tsx](../src/components/dialogs/EditItemDialog.tsx) | `TagPicker` |
+| [ItemSheet.tsx](../src/components/sheets/ItemSheet.tsx) · [EditItemSheet.tsx](../src/components/sheets/EditItemSheet.tsx) | `TagPicker` |
 | [src/locales/*.json](../src/locales/) (×5) | ~20 keys |
 | New | `src/components/TagPicker.tsx`, `src/components/TagDots.tsx` (or chips), shopping list screen (phase 3) |
 

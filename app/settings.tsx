@@ -37,8 +37,9 @@ import { HeaderIconsPreview, MenuHeaderPreview, ZoneColorPreview } from "../src/
 import { SettingsShortcutCard } from "../src/components/SettingsShortcutCard";
 import { expirationIconColor, expirationIconName } from "../src/components/expirationIcon";
 import { ContextMenu } from "../src/components/ContextMenu";
-import { SeasonChangeoverDialog } from "../src/components/dialogs/SeasonChangeoverDialog";
-import { ExpirationOverviewDialog } from "../src/components/dialogs/ExpirationOverviewDialog";
+import { SeasonSheet } from "../src/components/sheets/SeasonSheet";
+import { ExpirationSheet } from "../src/components/sheets/ExpirationSheet";
+import { askConfirm } from "../src/components/sheets/base/overlayStore";
 import { GameUnlockOverlay } from "../src/components/game/GameUnlockOverlay";
 import { runBackupExport } from "../src/utils/backup";
 import { ExpirationStatus, getExpirationStatus } from "../src/utils/expiration";
@@ -381,7 +382,7 @@ export default function SettingsScreen() {
     return true;
   };
 
-  const handleUndoImport = () => {
+  const handleUndoImport = async () => {
     const info = snapshotInfo;
     if (!info) return;
     const date = new Date(info.savedAt).toLocaleString(i18n.language);
@@ -411,14 +412,14 @@ export default function SettingsScreen() {
       await refreshSnapshotInfo();
       setImporting(false);
     };
-    Alert.alert(
-      t("settings.btn_undo_import"),
-      t("settings.undo_import_confirm_text", { date }),
-      [
-        { text: t("map.cancel"), style: "cancel" },
-        { text: t("settings.undo_import_confirm_btn"), style: "destructive", onPress: restore },
-      ]
-    );
+    const confirmed = await askConfirm({
+      title: t("settings.undo_import_confirm_title"),
+      message: t("settings.undo_import_confirm_text", { date }),
+      confirmLabel: t("settings.undo_import_confirm_btn"),
+      cancelLabel: t("map.cancel"),
+      danger: true,
+    });
+    if (confirmed) await restore();
   };
 
   const importData = async (content: string) => {
@@ -544,7 +545,7 @@ export default function SettingsScreen() {
 
     // Informational only: the backup's own format hasn't changed between
     // versions so far, so a newer-version backup just gets a heads-up in the
-    // confirm dialog rather than being blocked or migrated.
+    // confirm question rather than being blocked or migrated.
     const backupVersion = typeof data.appVersion === "string" ? data.appVersion : "";
     const backupExportedAt = typeof data.exportedAt === "string" ? data.exportedAt : "";
     const currentVersion = Constants.expoConfig?.version ?? "";
@@ -591,25 +592,28 @@ export default function SettingsScreen() {
       setImporting(false);
     };
 
-    const confirmText =
-      (backupInfoLine ? backupInfoLine + "\n\n" : "") +
-      t("settings.import_confirm_text", {
-        locationsCount: rawLocations.length,
-        zonesCount: rawZones.length,
-        itemsCount: rawItems.length,
-      }) +
-      (backupIsNewer
-        ? "\n\n" + t("settings.import_newer_version_warning", { version: backupVersion })
-        : "");
+    const message = [
+      backupInfoLine,
+      t("settings.import_confirm_text"),
+      backupIsNewer
+        ? t("settings.import_newer_version_warning", { version: backupVersion })
+        : "",
+    ]
+      .filter(Boolean)
+      .join("\n\n");
 
-    Alert.alert(
-      t("settings.import_confirm_title"),
-      confirmText,
-      [
-        { text: t("map.cancel"), style: "cancel" },
-        { text: t("settings.import_confirm_title"), style: "destructive", onPress: doImport },
-      ]
-    );
+    const confirmed = await askConfirm({
+      title: t("settings.import_confirm_title", {
+        locations: t("backup.count_locations", { count: rawLocations.length }),
+        zones: t("backup.count_zones", { count: rawZones.length }),
+        items: t("backup.count_items", { count: rawItems.length }),
+      }),
+      message,
+      confirmLabel: t("settings.import_confirm_btn"),
+      cancelLabel: t("map.cancel"),
+      danger: true,
+    });
+    if (confirmed) await doImport();
   };
 
   const handleImport = async () => {
@@ -794,7 +798,7 @@ export default function SettingsScreen() {
               subtitle={
                 nothingToChange
                   ? t("changeover.nothing")
-                  : t("changeover.title", { season: t(`season.${seasonMode}`) })
+                  : t(`changeover.title_${seasonMode}`)
               }
               tiles={
                 nothingToChange
@@ -902,7 +906,7 @@ export default function SettingsScreen() {
               // Invisible native <select> stacked over the Paper Button so the
               // browser's own dropdown opens on click, while the visible control
               // still matches the rest of the screen. Mirrors the date input in
-              // ExpirationField.
+              // ItemSheet.
               React.createElement(
                 "select",
                 {
@@ -946,19 +950,19 @@ export default function SettingsScreen() {
             </Text>
           </Animated.View>
         </View>
-        <SeasonChangeoverDialog
-          visible={changeoverVisible}
+        <SeasonSheet
+          open={changeoverVisible}
           season={seasonMode}
-          onDismiss={() => {
+          onClose={() => {
             setChangeoverVisible(false);
             loadCardItems();
           }}
         />
-        <ExpirationOverviewDialog
-          visible={overviewVisible}
+        <ExpirationSheet
+          open={overviewVisible}
           categories={["expired", "soon", "ok"]}
           title={t("expiration.overview_title")}
-          onDismiss={() => {
+          onClose={() => {
             setOverviewVisible(false);
             loadCardItems();
           }}

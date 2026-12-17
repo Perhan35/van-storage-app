@@ -11,7 +11,7 @@ export function seasonForDate(date: Date): SeasonMode {
 
 // What switching to `season` asks for: the other season's items still inside
 // go out, this season's items that are out come back in. Shared by the
-// changeover dialog and the counts on its Settings card, so they always agree.
+// changeover sheet and the counts on its Settings card, so they always agree.
 export function splitSeasonChangeover<T extends Pick<Item, "season" | "out_of_van">>(
   items: T[],
   season: SeasonMode

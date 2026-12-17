@@ -80,6 +80,22 @@ export type Palette = {
   expiringSoon: string;
   editModeAccent: string;
   outline: string;
+  // Bottom sheets: cards (sheetCard) on a page-grey background, and the text,
+  // lines and tints used on them. sheetSoft is a light fill (selected icon,
+  // round buttons), sheetPick the selected part of a pill. sheetDanger is both
+  // red text on a card and the fill of a destructive button (onSheetDanger).
+  sheetBackground: string;
+  sheetCard: string;
+  sheetMuted: string;
+  sheetLine: string;
+  sheetSoft: string;
+  sheetPick: string;
+  sheetDanger: string;
+  onSheetDanger: string;
+  sheetWarning: string;
+  sheetGrabber: string;
+  // Outline of a location template's small plan.
+  sheetPlan: string;
 };
 
 // Light mode's header icon colors are picked for hue and lean on the light glass
@@ -162,6 +178,17 @@ export const lightPalette: Palette = {
   expiringSoon: "#F57C00", // 2.70:1 on surface — chosen for hue, not contrast
   editModeAccent: "#FFD54F",
   outline: "#333333",
+  sheetBackground: "#F5F5F5",
+  sheetCard: "#FFFFFF",
+  sheetMuted: "#646464", // 5.92:1 on sheetCard
+  sheetLine: "#E3E3E3",
+  sheetSoft: "#E6F0FA",
+  sheetPick: "#CFE3F7",
+  sheetDanger: "#C62828", // 5.62:1 on sheetCard
+  onSheetDanger: "#FFFFFF",
+  sheetWarning: "#A84300", // 6.06:1 on sheetCard
+  sheetGrabber: "#B9B9B9",
+  sheetPlan: "#37474F",
 };
 
 export const darkPalette: Palette = {
@@ -205,6 +232,17 @@ export const darkPalette: Palette = {
   expiringSoon: "#FFB74D",
   editModeAccent: "#FFD54F",
   outline: "#666666",
+  sheetBackground: "#161616",
+  sheetCard: "#242424",
+  sheetMuted: "#B0B0B0",
+  sheetLine: "#383838",
+  sheetSoft: "#1D3850",
+  sheetPick: "#28507A",
+  sheetDanger: "#FF8A80",
+  onSheetDanger: "#3A0A0A",
+  sheetWarning: "#FFB74D",
+  sheetGrabber: "#5C5C5C",
+  sheetPlan: "#9FB3BF",
 };
 
 export const paperLightTheme = {

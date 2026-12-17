@@ -7,11 +7,11 @@ import { Button, Divider, SegmentedButtons, Text } from "react-native-paper";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "../src/store/useAppStore";
 import { getOutOfVanItems, getAllOutOfVanItems, OutOfVanItem } from "../src/db/repository";
-import { ItemInput, Season } from "../src/db/database";
+import { Season } from "../src/db/database";
 import { useTranslation } from "react-i18next";
 import { useAppTheme } from "../src/theme/useAppTheme";
 import { OutOfVanRow } from "../src/components/OutOfVanRow";
-import { EditItemDialog } from "../src/components/dialogs/EditItemDialog";
+import { EditItemSheet } from "../src/components/sheets/EditItemSheet";
 import { ContextMenu } from "../src/components/ContextMenu";
 import { childrenByParent, descendantsOf } from "../src/utils/itemTree";
 
@@ -28,7 +28,7 @@ export default function OutOfVanScreen() {
   const activeLocationId = useAppStore((s) => s.activeLocationId);
   const setItemOutOfVan = useAppStore((s) => s.setItemOutOfVan);
   const setActiveLocation = useAppStore((s) => s.setActiveLocation);
-  const updateItem = useAppStore((s) => s.updateItem);
+  const zonesByLocation = useAppStore((s) => s.zonesByLocation);
   // Frozen at mount: this screen is reached either from a single location's
   // map (scoped to that location) or from the all-locations overview (every
   // location's out items, with a location filter) — whichever it was when
@@ -220,13 +220,6 @@ export default function OutOfVanScreen() {
     else swipeableRefs.current.delete(itemId);
   }, []);
 
-  const handleSaveEdit = async (input: ItemInput) => {
-    if (!editingItem) return;
-    await updateItem(editingItem.id, input);
-    setEditingItem(null);
-    await load();
-  };
-
   return (
     <View style={[styles.container, { backgroundColor: palette.surface }]}>
       {(availableZones.length > 0 || (isGlobalView && availableLocations.length > 0)) && (
@@ -303,10 +296,11 @@ export default function OutOfVanScreen() {
           </View>
         }
       />
-      <EditItemDialog
+      <EditItemSheet
         item={editingItem}
-        onCancel={() => setEditingItem(null)}
-        onSave={handleSaveEdit}
+        zones={(editingItem && zonesByLocation[editingItem.location_id]) ?? []}
+        onClose={() => setEditingItem(null)}
+        reload={load}
       />
 
       <ContextMenu

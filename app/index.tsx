@@ -51,14 +51,15 @@ import {
 import { PinnableHeaderIcon, useAppStore } from "../src/store/useAppStore";
 import { useTranslation } from "react-i18next";
 import { useAppTheme } from "../src/theme/useAppTheme";
-import { CreateZoneDialog } from "../src/components/dialogs/CreateZoneDialog";
-import { AddItemDialog } from "../src/components/dialogs/AddItemDialog";
-import { CreateLocationDialog } from "../src/components/dialogs/CreateLocationDialog";
-import { ExpirationOverviewDialog } from "../src/components/dialogs/ExpirationOverviewDialog";
-import { BackupReminderDialog } from "../src/components/dialogs/BackupReminderDialog";
-import { EditInscriptionDialog } from "../src/components/dialogs/EditInscriptionDialog";
+import { ZoneFormValues, ZoneSheet } from "../src/components/sheets/ZoneSheet";
+import { ItemFormValues, ItemSheet } from "../src/components/sheets/ItemSheet";
+import { LocationFormValues, LocationSheet } from "../src/components/sheets/LocationSheet";
+import { ExpirationSheet } from "../src/components/sheets/ExpirationSheet";
+import { BackupReminderSheet } from "../src/components/sheets/BackupReminderSheet";
+import { InscriptionSheet } from "../src/components/sheets/InscriptionSheet";
 import { plusIcon, tagFabStyle, FAB_RADIUS_SMALL } from "../src/components/AddFab";
-import { ItemInput, LabelSide, LabelDef } from "../src/db/database";
+import { LabelSide, LabelDef } from "../src/db/database";
+import { getLastItemZone } from "../src/db/preferences";
 import { listItemsWithExpiration } from "../src/db/repository";
 import { getExpirationStatus } from "../src/utils/expiration";
 import { HeaderBubble } from "../src/components/HeaderBubble";
@@ -105,6 +106,8 @@ export default function VanMapScreen() {
   const expirationAlertShown = useAppStore((s) => s.expirationAlertShown);
   const setExpirationAlertShown = useAppStore((s) => s.setExpirationAlertShown);
   const checkBackupReminder = useAppStore((s) => s.checkBackupReminder);
+  const splashDone = useAppStore((s) => s.splashDone);
+  const tutorialVisible = useAppStore((s) => s.tutorialVisible);
   const activeLocation = useAppStore((s) =>
     s.locations.find((l) => l.id === s.activeLocationId)
   );
@@ -131,8 +134,13 @@ export default function VanMapScreen() {
   const [fabOpen, setFabOpen] = useState(false);
   const [addZoneVisible, setAddZoneVisible] = useState(false);
   const [addItemVisible, setAddItemVisible] = useState(false);
+  // Where a new item goes unless the user says otherwise.
+  const [addItemZoneId, setAddItemZoneId] = useState("");
   const [addLocationVisible, setAddLocationVisible] = useState(false);
   const [startupOverviewVisible, setStartupOverviewVisible] = useState(false);
+  // The startup list closed to show one of its items: the backup reminder
+  // waits until the user is back here.
+  const backupCheckDue = useRef(false);
   // Startup that never arrived, and the retries offered for it (see below).
   const [startupStalled, setStartupStalled] = useState(false);
   const [startupAttempt, setStartupAttempt] = useState(0);
@@ -685,9 +693,8 @@ export default function VanMapScreen() {
     armTransitionEnd(LOCATION_ENTER_DURATION);
   }, [setActiveLocation, beginTitleSwap, armTransitionEnd]);
 
-  const handleCreateLocation = async (name: string, templateId: string, icon: string) => {
+  const handleCreateLocation = async ({ name, templateId, icon }: LocationFormValues) => {
     await addLocation(name, templateId, icon);
-    setAddLocationVisible(false);
   };
 
   const handleZonePress = useCallback(
@@ -743,8 +750,12 @@ export default function VanMapScreen() {
   // withDb) — the first paint happens sooner, and this alert (a one-per-
   // launch nicety, not something the user is waiting on) arrives a beat
   // later instead.
+  //
+  // Sheets draw above the startup animation and the tutorial, so both have to
+  // be gone first; and only over this screen, not one opened meanwhile.
   useEffect(() => {
     if (!initialized || expirationAlertShown) return;
+    if (!splashDone || tutorialVisible || !isFocused) return;
     const handle = requestIdleCallback(() => {
       // Set from inside the callback: the flag is a dependency of this effect,
       // so setting it before would run the cleanup below and cancel the check.
@@ -754,14 +765,21 @@ export default function VanMapScreen() {
           (item) => getExpirationStatus(item.expiration_date as string, item.reminder_days) !== "ok"
         );
         if (hasUrgent) setStartupOverviewVisible(true);
-        // The other launch-time prompt. Both are dialogs, so they're sequenced
-        // rather than stacked: the backup reminder waits for the expiration
-        // overview to be closed (see onDismiss below).
+        // The other launch-time prompt. One at a time: the backup reminder is
+        // only checked once this list has closed (see its onClose below).
         else checkBackupReminder();
       });
     });
     return () => cancelIdleCallback(handle);
-  }, [initialized, expirationAlertShown]);
+  }, [initialized, expirationAlertShown, splashDone, tutorialVisible, isFocused]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!backupCheckDue.current) return;
+      backupCheckDue.current = false;
+      checkBackupReminder();
+    }, [checkBackupReminder])
+  );
 
   // Edit mode and the overview both hide the FAB; close it too, for two
   // reasons. It mustn't reappear already-open the next time it's shown — and,
@@ -795,7 +813,7 @@ export default function VanMapScreen() {
   // since a hook can't run conditionally: it has to execute on every render
   // in the same order, including the renders that bail out early below.
   const handleCreateZone = useCallback(
-    async (name: string, color: string, checklist: boolean) => {
+    async ({ name, color, checklist }: ZoneFormValues) => {
       const canvasH = activeLocation?.outline.h ?? DEFAULT_CANVAS_H;
       let maxBottom = 70;
       for (const z of zones) {
@@ -812,31 +830,38 @@ export default function VanMapScreen() {
       };
 
       await addZone(name, color, geometry, checklist);
-      setAddZoneVisible(false);
     },
     [activeLocation, zones, addZone]
   );
 
+  const openAddItem = useCallback(async () => {
+    let last: string | null = null;
+    try {
+      if (activeLocationId) last = await getLastItemZone(activeLocationId);
+    } catch (e) {
+      console.warn("Reading the last zone failed", e);
+    }
+    setAddItemZoneId(zones.some((z) => z.id === last) ? last! : zones[0]?.id ?? "");
+    setAddItemVisible(true);
+  }, [activeLocationId, zones]);
+
   const handleCreateItem = useCallback(
-    async (zoneId: string, input: ItemInput) => {
-      await addItem(zoneId, input);
-      setAddItemVisible(false);
-      router.push(`/zone/${zoneId}`);
+    async ({ zoneId, parentId, input }: ItemFormValues) => {
+      await addItem(zoneId, input, parentId);
+      return () => router.push(`/zone/${zoneId}`);
     },
     [addItem, router]
   );
 
   const handleSaveLabel = useCallback(
-    (side: LabelSide, def: LabelDef) => {
-      if (activeLocation) updateLocationLabel(activeLocation.id, side, def);
-      setEditingSide(null);
+    async (side: LabelSide, def: LabelDef) => {
+      if (activeLocation) await updateLocationLabel(activeLocation.id, side, def);
     },
     [activeLocation, updateLocationLabel]
   );
   const handleResetLabel = useCallback(
-    (side: LabelSide) => {
-      if (activeLocation) resetLocationLabel(activeLocation.id, side);
-      setEditingSide(null);
+    async (side: LabelSide) => {
+      if (activeLocation) await resetLocationLabel(activeLocation.id, side);
     },
     [activeLocation, resetLocationLabel]
   );
@@ -955,7 +980,7 @@ export default function VanMapScreen() {
           {
             icon: "package-variant-plus",
             label: t("map.add_item"),
-            onPress: () => setAddItemVisible(true),
+            onPress: openAddItem,
             style: { borderRadius: FAB_RADIUS_SMALL },
           },
           {
@@ -978,49 +1003,50 @@ export default function VanMapScreen() {
         ]}
       />
 
-      {editingSide && (
-        <EditInscriptionDialog
-          side={editingSide}
-          currentText={labels[editingSide]?.text?.trim() ?? ""}
-          defaultText={inscriptionDefault(editingSide)}
-          hidden={!!labels[editingSide]?.hidden}
-          onCancel={() => setEditingSide(null)}
-          onSave={handleSaveLabel}
-          onReset={handleResetLabel}
-        />
-      )}
-
-      <CreateZoneDialog
-        visible={addZoneVisible}
-        onCancel={() => setAddZoneVisible(false)}
-        onCreate={handleCreateZone}
+      <InscriptionSheet
+        side={editingSide}
+        label={editingSide ? labels[editingSide] : undefined}
+        defaultText={editingSide && inscriptionDefault(editingSide)}
+        onClose={() => setEditingSide(null)}
+        onSave={handleSaveLabel}
+        onReset={handleResetLabel}
       />
 
-      <AddItemDialog
-        visible={addItemVisible}
+      <ZoneSheet
+        open={addZoneVisible}
+        zone={null}
+        onClose={() => setAddZoneVisible(false)}
+        onSave={handleCreateZone}
+      />
+
+      <ItemSheet
+        open={addItemVisible}
+        item={null}
         zones={zones}
-        zoneId={zones[0]?.id ?? ""}
-        onCancel={() => setAddItemVisible(false)}
+        initialZoneId={addItemZoneId}
+        onClose={() => setAddItemVisible(false)}
         onSave={handleCreateItem}
       />
 
-      <CreateLocationDialog
-        visible={addLocationVisible}
-        onCancel={() => setAddLocationVisible(false)}
-        onCreate={handleCreateLocation}
+      <LocationSheet
+        open={addLocationVisible}
+        location={null}
+        onClose={() => setAddLocationVisible(false)}
+        onSave={handleCreateLocation}
       />
 
-      <ExpirationOverviewDialog
-        visible={startupOverviewVisible}
+      <ExpirationSheet
+        open={startupOverviewVisible}
         categories={["expired", "soon"]}
         title={t("expiration.startup_title")}
-        onDismiss={() => {
+        onClose={(leaving) => {
           setStartupOverviewVisible(false);
-          checkBackupReminder();
+          if (leaving) backupCheckDue.current = true;
+          else checkBackupReminder();
         }}
       />
 
-      <BackupReminderDialog />
+      <BackupReminderSheet />
 
       {/* A tap on the map folds the header's icons back, rather than open the
           zone under it. */}

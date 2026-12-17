@@ -139,7 +139,7 @@ Doing this *first* turns `tsc` into the tool that finds every forgotten call sit
 
 - New `src/components/QuantityField.tsx`: `−` / field / `+` stepper (Paper `IconButton`
   + `TextInput`), shared by both dialogs, modelled on
-  [ExpirationField.tsx](../src/components/ExpirationField.tsx).
+  [ItemSheet.tsx](../src/components/sheets/ItemSheet.tsx).
 - An "alert me below" checkbox reveals the `min_quantity` field — hidden by default so
   the form doesn't grow for the common case.
 - `ItemRow`: `×3` badge in the `right` slot, **hidden when `quantity === 1`** (most
@@ -518,7 +518,7 @@ additions once A exists. **Skip E** (see 6.3).
 | [src/store/useAppStore.ts](../src/store/useAppStore.ts) | 1, 2, 3, 5 — `zoneSort` pref, `ItemInput`, tag actions, restock counter |
 | [app/zone/[id].tsx](../app/zone/%5Bid%5D.tsx) | 1, 2, 3, 5 — filters, sorting, tags, cross-location resolution |
 | [src/components/ItemRow.tsx](../src/components/ItemRow.tsx) | 2, 3 — quantity badge, tag chips |
-| [AddItemDialog.tsx](../src/components/dialogs/AddItemDialog.tsx) · [EditItemDialog.tsx](../src/components/dialogs/EditItemDialog.tsx) | 2, 3, 6 |
+| [ItemSheet.tsx](../src/components/sheets/ItemSheet.tsx) · [EditItemSheet.tsx](../src/components/sheets/EditItemSheet.tsx) | 2, 3, 6 |
 | [app/_layout.tsx](../app/_layout.tsx) | 2, 5 — conditional restock icon, quick actions |
 | [app/settings.tsx](../app/settings.tsx) | 3, 4 — tag management, import validation, Restore/Merge choice |
 | [app.json](../app.json) | 5, 6 — `expo-camera` plugin, `NSCameraUsageDescription` |

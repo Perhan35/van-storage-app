@@ -3,6 +3,7 @@ import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import { Item } from "../db/database";
 import { formatExpiration } from "../utils/date";
+import { reminderDate } from "../utils/reminder";
 import i18n from "../i18n";
 
 // Expo Go (SDK 53+) dropped support for expo-notifications and logs warnings
@@ -39,17 +40,6 @@ async function hasNotificationPermission(): Promise<boolean> {
   return status === "granted";
 }
 
-// 9:00 local time on (expiration date − reminder_days), or null if the item
-// has no expiration date.
-function reminderTriggerDate(item: Item): Date | null {
-  if (!item.expiration_date) return null;
-  const [y, m, d] = item.expiration_date.split("-").map(Number);
-  const trigger = new Date(y, m - 1, d);
-  trigger.setDate(trigger.getDate() - item.reminder_days);
-  trigger.setHours(9, 0, 0, 0);
-  return trigger;
-}
-
 export async function cancelItemReminder(itemId: string): Promise<void> {
   if (notificationsUnavailable) return;
   await Notifications.cancelScheduledNotificationAsync(itemId);
@@ -58,8 +48,10 @@ export async function cancelItemReminder(itemId: string): Promise<void> {
 export async function scheduleItemReminder(item: Item): Promise<void> {
   if (notificationsUnavailable) return;
   await cancelItemReminder(item.id);
-  const trigger = reminderTriggerDate(item);
-  if (!trigger || trigger.getTime() <= Date.now()) return;
+  if (!item.expiration_date) return;
+  // A moment already past is skipped; the item form warns about it.
+  const trigger = reminderDate(item.expiration_date, item.reminder_days);
+  if (trigger.getTime() <= Date.now()) return;
 
   await Notifications.scheduleNotificationAsync({
     identifier: item.id,
@@ -67,7 +59,7 @@ export async function scheduleItemReminder(item: Item): Promise<void> {
       title: i18n.t("reminder.title"),
       body: i18n.t("reminder.body", {
         name: item.name,
-        date: formatExpiration(item.expiration_date as string, i18n.language),
+        date: formatExpiration(item.expiration_date, i18n.language),
       }),
     },
     trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: trigger },

@@ -122,7 +122,7 @@ export type ZoneScreenRect = { left: number; top: number; width: number; height:
 type Props = {
   onZonePress: (zoneId: string, rect: ZoneScreenRect) => void;
   // Tapping an inscription (or its "+" placeholder) asks the parent to open the
-  // rename/hide dialog for that side — the dialog lives in the screen so the
+  // rename/hide sheet for that side — the sheet lives in the screen so the
   // "+" FAB can open it too. Optional: screens that never enter layout-edit
   // (e.g. the game) don't need it.
   onEditInscription?: (side: LabelSide) => void;

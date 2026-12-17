@@ -18,3 +18,15 @@ export function setPreference(key: string, value: string): Promise<void> {
     );
   });
 }
+
+// The zone the last new item went into, remembered per location: adding
+// several things in a row usually means the same zone.
+const lastZoneKey = (locationId: string) => `lastItemZone:${locationId}`;
+
+export function getLastItemZone(locationId: string): Promise<string | null> {
+  return getPreference(lastZoneKey(locationId));
+}
+
+export function setLastItemZone(locationId: string, zoneId: string): Promise<void> {
+  return setPreference(lastZoneKey(locationId), zoneId);
+}

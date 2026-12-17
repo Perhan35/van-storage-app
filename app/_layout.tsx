@@ -15,7 +15,7 @@ import { AnimatedSplash } from "../src/components/AnimatedSplash";
 import { HeaderBubble } from "../src/components/HeaderBubble";
 import { HeaderIcon } from "../src/components/HeaderIcon";
 import { MapHeaderIcons } from "../src/components/MapHeaderIcons";
-import { DiscardEditChangesDialog } from "../src/components/dialogs/DiscardEditChangesDialog";
+import { SheetRoot } from "../src/components/sheets/base/AppSheet";
 import i18n from "../src/i18n";
 
 // Keep the native splash up until AnimatedSplash has drawn its identical copy
@@ -87,10 +87,7 @@ function HeaderRight() {
   const canRedo = useAppStore((s) => s.redoStack.length > 0);
   // Leaving an edit session is guarded by a confirmation, and both the ✕ below
   // and the Android back button (registered on the map screen) go through it.
-  const discardPrompt = useAppStore((s) => s.discardPrompt);
   const requestDiscard = useAppStore((s) => s.requestDiscard);
-  const dismissDiscard = useAppStore((s) => s.dismissDiscard);
-  const confirmDiscard = useAppStore((s) => s.confirmDiscard);
   // Outline-edit sub-mode has its own history and its own ok/cancel that act
   // only on the outline, returning to zone editing rather than leaving edit
   // mode entirely.
@@ -174,14 +171,6 @@ function HeaderRight() {
           onPress={outlineEditMode ? toggleOutlineEditMode : toggleEditMode}
         />
       )}
-
-      {/* Renders through Paper's portal, so it fills the screen rather than
-          being clipped to the header bar it's declared in. */}
-      <DiscardEditChangesDialog
-        prompt={discardPrompt}
-        onDismiss={dismissDiscard}
-        onConfirm={confirmDiscard}
-      />
     </View>
   );
 }
@@ -191,6 +180,7 @@ export default function RootLayout() {
   const init = useAppStore((s) => s.init);
   const editMode = useAppStore((s) => s.editMode);
   const { palette, isDark } = useAppTheme();
+  const setSplashDone = useAppStore((s) => s.setSplashDone);
   const startupDone = useAppStore((s) => s.initialized || s.initError !== null);
 
   useEffect(() => {
@@ -205,72 +195,74 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <PaperProvider theme={isDark ? paperDarkTheme : paperLightTheme}>
         <StatusBar style="light" />
-        <Stack
-          screenOptions={{
-            headerStyle: { backgroundColor: palette.headerBackground },
-            // iOS 26+ draws header buttons inside a glass bubble, styled from
-            // the navigation theme — always light here, since the app doesn't
-            // provide one. That put the dark palette's pale icons on a
-            // whitish bubble, so follow the app's own theme instead.
-            headerUserInterfaceStyle: isDark ? "dark" : "light",
-            headerTintColor: palette.headerTint,
-            headerTitleStyle: { fontWeight: "bold" },
-            headerBackButtonDisplayMode: "minimal",
-            contentStyle: { backgroundColor: palette.background },
-          }}
-        >
-          <Stack.Screen
-            name="index"
-            options={{
+        <SheetRoot>
+          <Stack
+            screenOptions={{
+              headerStyle: { backgroundColor: palette.headerBackground },
+              // iOS 26+ draws header buttons inside a glass bubble, styled from
+              // the navigation theme — always light here, since the app doesn't
+              // provide one. That put the dark palette's pale icons on a
+              // whitish bubble, so follow the app's own theme instead.
+              headerUserInterfaceStyle: isDark ? "dark" : "light",
+              headerTintColor: palette.headerTint,
+              headerTitleStyle: { fontWeight: "bold" },
+              headerBackButtonDisplayMode: "minimal",
+              contentStyle: { backgroundColor: palette.background },
+            }}
+          >
+            <Stack.Screen
+              name="index"
+              options={{
+                // Fallback shown only before the screen sets its own dynamic
+                // headerTitle (active location name / overview / edit mode).
+                title: editMode ? t("nav.edit_mode") : t("nav.app_title"),
+                headerRight: () => <HeaderRight />,
+              }}
+            />
+            <Stack.Screen
+              name="zone/[id]"
+              options={{
+                title: t("nav.zone"),
+                animation: "fade",
+                // Shortened fade duration (200ms) to blend seamlessly with the map's
+                // fast de-zoom animation on return.
+                animationDuration: 200,
+              }}
+            />
+            <Stack.Screen
+              name="search"
+              options={{ title: t("nav.search") }}
+            />
+            <Stack.Screen
+              name="out-of-van"
               // Fallback shown only before the screen sets its own dynamic
-              // headerTitle (active location name / overview / edit mode).
-              title: editMode ? t("nav.edit_mode") : t("nav.app_title"),
-              headerRight: () => <HeaderRight />,
-            }}
-          />
-          <Stack.Screen
-            name="zone/[id]"
-            options={{
-              title: t("nav.zone"),
-              animation: "fade",
-              // Shortened fade duration (200ms) to blend seamlessly with the map's
-              // fast de-zoom animation on return.
-              animationDuration: 200,
-            }}
-          />
-          <Stack.Screen
-            name="search"
-            options={{ title: t("nav.search") }}
-          />
-          <Stack.Screen
-            name="out-of-van"
-            // Fallback shown only before the screen sets its own dynamic
-            // title (location name vs. the all-locations overview label).
-            options={{ title: t("nav.out_of_van") }}
-          />
-          <Stack.Screen
-            name="settings"
-            options={{ title: t("nav.settings") }}
-          />
-          <Stack.Screen
-            name="kit"
-            options={{ title: t("kit.title") }}
-          />
-          <Stack.Screen
-            name="shopping"
-            options={{ title: t("shop.title") }}
-          />
-          <Stack.Screen
-            name="game"
-            options={{
-              title: t("game.title"),
-              headerBackVisible: false,
-              headerRight: () => <GameHeaderRight />,
-            }}
-          />
-        </Stack>
+              // title (location name vs. the all-locations overview label).
+              options={{ title: t("nav.out_of_van") }}
+            />
+            <Stack.Screen
+              name="settings"
+              options={{ title: t("nav.settings") }}
+            />
+            <Stack.Screen
+              name="kit"
+              options={{ title: t("kit.title") }}
+            />
+            <Stack.Screen
+              name="shopping"
+              options={{ title: t("shop.title") }}
+            />
+            <Stack.Screen
+              name="game"
+              options={{
+                title: t("game.title"),
+                headerBackVisible: false,
+                headerRight: () => <GameHeaderRight />,
+              }}
+            />
+          </Stack>
+        </SheetRoot>
         <OnboardingTutorial />
-        <AnimatedSplash ready={startupDone} />
+        <AnimatedSplash ready={startupDone} onDone={setSplashDone} />
       </PaperProvider>
     </GestureHandlerRootView>
   );

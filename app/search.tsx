@@ -16,8 +16,8 @@ import {
 import { useTranslation } from "react-i18next";
 import { useAppTheme } from "../src/theme/useAppTheme";
 import { SearchResultRow } from "../src/components/SearchResultRow";
-import { EditItemDialog } from "../src/components/dialogs/EditItemDialog";
-import { ItemInput, WantedItem } from "../src/db/database";
+import { EditItemSheet } from "../src/components/sheets/EditItemSheet";
+import { WantedItem } from "../src/db/database";
 
 type SearchResult = SearchResultItem;
 
@@ -35,7 +35,7 @@ export default function SearchScreen() {
   const setActiveLocation = useAppStore((s) => s.setActiveLocation);
   const setItemOutOfVan = useAppStore((s) => s.setItemOutOfVan);
   const setItemChecked = useAppStore((s) => s.setItemChecked);
-  const updateItem = useAppStore((s) => s.updateItem);
+  const zonesByLocation = useAppStore((s) => s.zonesByLocation);
   const recentSearches = useAppStore((s) => s.recentSearches);
   const addRecentSearch = useAppStore((s) => s.addRecentSearch);
   const removeRecentSearch = useAppStore((s) => s.removeRecentSearch);
@@ -204,11 +204,9 @@ export default function SearchScreen() {
     else swipeableRefs.current.delete(itemId);
   }, []);
 
-  const handleSaveEdit = async (input: ItemInput) => {
-    if (!editingItem) return;
-    await updateItem(editingItem.id, input);
-    setEditingItem(null);
-    if (query.trim().length > 0) await runSearch(query.trim());
+  const reloadResults = async () => {
+    const text = queryRef.current.trim();
+    if (text.length > 0) await runSearch(text);
   };
 
   const emptyTextStyle = { color: palette.onSurfaceVariant, textAlign: "center" as const };
@@ -343,10 +341,11 @@ export default function SearchScreen() {
         />
       )}
 
-      <EditItemDialog
+      <EditItemSheet
         item={editingItem}
-        onCancel={() => setEditingItem(null)}
-        onSave={handleSaveEdit}
+        zones={(editingItem && zonesByLocation[editingItem.location_id]) ?? []}
+        onClose={() => setEditingItem(null)}
+        reload={reloadResults}
       />
     </View>
   );

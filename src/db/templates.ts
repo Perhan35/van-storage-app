@@ -25,7 +25,7 @@ export type LayoutTemplate = {
   id: string;
   nameKey: string;
   // Default icon suggested for a location created from this template. The user
-  // can override it in the create/edit dialog.
+  // can override it in the create/edit sheet.
   icon: string;
   outline: Outline;
   zones: SeedZone[];
@@ -50,6 +50,22 @@ export const LOCATION_ICON_OPTIONS: string[] = [
   "package-variant-closed",
   "shape-outline",
   "map-marker",
+  "sail-boat",
+  "bicycle",
+  "car-outline",
+  "motorbike",
+  "bottle-wine-outline",
+  "tree-outline",
+  "desk",
+  "bed-outline",
+  "sofa-outline",
+  "shower",
+  "washing-machine",
+  "bookshelf",
+  "barn",
+  "ski",
+  "bag-suitcase-outline",
+  "bag-personal-outline",
 ];
 
 function rectOutline(w: number, h: number): Outline {

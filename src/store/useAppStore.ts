@@ -12,11 +12,12 @@ import {
   LabelDef,
   LocationLabels,
 } from "../db/database";
-import { getPreference, setPreference } from "../db/preferences";
+import { getPreference, setLastItemZone, setPreference } from "../db/preferences";
 import * as repo from "../db/repository";
 import type { DeleteItemMode, PurchaseUndo } from "../db/repository";
 import { cancelAllReminders, requestNotificationPermissions, syncReminders } from "../notifications/reminders";
 import { getTemplate, Outline } from "../db/templates";
+import { ask } from "../components/sheets/base/overlayStore";
 import i18n, { applyLanguage, isLanguagePreference, LanguagePreference } from "../i18n";
 
 export type ThemeMode = "auto" | "light" | "dark";
@@ -174,6 +175,9 @@ type AppState = {
   // by checkBackupReminder.
   backupReminderVisible: boolean;
   expirationAlertShown: boolean;
+  // The startup animation has left the screen. Sheets draw above it, so the
+  // ones shown at launch wait for this.
+  splashDone: boolean;
   tutorialVisible: boolean;
   recentSearches: string[];
   locations: Location[];
@@ -199,11 +203,6 @@ type AppState = {
   // The active location's plan the moment outline-edit was entered, so "cancel"
   // can restore it regardless of how many edits happened in between.
   outlineEditSessionSnapshot: PlanSnapshot | null;
-  // Which "discard your changes?" confirmation is on screen, null for none.
-  // Lives in the store because the two ways of asking to leave — the header's
-  // ✕ and the Android back button — sit in different components, and both must
-  // land on the same prompt.
-  discardPrompt: "session" | "outline" | null;
   // How many things are on the shopping list the header's cart would open:
   // the active location's, or every location's on the overview. Refreshed by
   // the map screen, the only one that shows the cart.
@@ -259,6 +258,7 @@ type AppState = {
   dismissBackupReminder: () => void;
   recordBackupDone: () => Promise<void>;
   setExpirationAlertShown: (shown: boolean) => void;
+  setSplashDone: () => void;
   addRecentSearch: (query: string) => Promise<void>;
   removeRecentSearch: (query: string) => Promise<void>;
   reloadRecentSearches: () => Promise<void>;
@@ -268,7 +268,9 @@ type AppState = {
   addItem: (zoneId: string, input: ItemInput, parentId?: string | null) => Promise<void>;
   // mode "keep" deletes only this item and moves what was inside it up one
   // level; "all" deletes its contents too (see repo.deleteItem).
-  deleteItem: (itemId: string, mode?: DeleteItemMode) => Promise<void>;
+  // Resolves to a function that puts the item back. It restores the item alone,
+  // so only offer it when nothing was inside.
+  deleteItem: (itemId: string, mode?: DeleteItemMode) => Promise<() => Promise<void>>;
   updateItem: (itemId: string, input: ItemInput) => Promise<void>;
   setItemQuantity: (itemId: string, quantity: number) => Promise<void>;
   setItemToBuy: (itemId: string, toBuy: boolean) => Promise<void>;
@@ -291,7 +293,8 @@ type AppState = {
   // kit and search screens read them straight from the repository.
   addWantedItem: (name: string, season: KitSeason, notes: string) => Promise<void>;
   updateWantedItem: (id: string, name: string, season: KitSeason, notes: string) => Promise<void>;
-  deleteWantedItem: (id: string) => Promise<void>;
+  // Resolves to a function that puts it back.
+  deleteWantedItem: (id: string) => Promise<() => Promise<void>>;
   // "Je l'ai": turns a wanted item into a real item in zoneId.
   fulfillWantedItem: (
     wanted: WantedItem,
@@ -323,9 +326,7 @@ type AppState = {
   undo: () => Promise<void>;
   redo: () => Promise<void>;
   cancelEditChanges: () => Promise<void>;
-  requestDiscard: () => void;
-  dismissDiscard: () => void;
-  confirmDiscard: () => Promise<void>;
+  requestDiscard: () => Promise<void>;
 };
 
 function generateId(): string {
@@ -350,6 +351,14 @@ function scheduleReminderSync(get: () => AppState): void {
   }, REMINDER_SYNC_DEBOUNCE_MS);
 }
 
+// For changes that can touch a location other than the active one (the kit,
+// search and shopping screens span them all): every location's tiles, then the
+// active zones.
+async function refreshAllZones(get: () => AppState): Promise<void> {
+  await get().reloadZonesByLocation();
+  await get().loadZones();
+}
+
 export const useAppStore = create<AppState>((set, get) => ({
   zones: [],
   highlightedZoneId: null,
@@ -359,7 +368,6 @@ export const useAppStore = create<AppState>((set, get) => ({
   undoStack: [],
   redoStack: [],
   editSessionSnapshot: null,
-  discardPrompt: null,
   shoppingCount: 0,
   themeMode: "auto",
   seasonMode: "summer",
@@ -374,6 +382,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   lastBackupAt: null,
   backupReminderVisible: false,
   expirationAlertShown: false,
+  splashDone: false,
   tutorialVisible: false,
   recentSearches: [],
   locations: [],
@@ -854,6 +863,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setExpirationAlertShown: (shown) => set({ expirationAlertShown: shown }),
 
+  setSplashDone: () => set({ splashDone: true }),
+
   addRecentSearch: async (query) => {
     const trimmed = query.trim();
     if (!trimmed) return;
@@ -911,12 +922,25 @@ export const useAppStore = create<AppState>((set, get) => ({
     await repo.insertItem(generateId(), zoneId, input, parentId);
     await get().loadZones();
     scheduleReminderSync(get);
+    const locationId = get().zones.find((z) => z.id === zoneId)?.location_id;
+    // Only a convenience for next time: the item itself is saved.
+    if (locationId) {
+      setLastItemZone(locationId, zoneId).catch((e) =>
+        console.warn("Remembering the zone failed", e)
+      );
+    }
   },
 
   deleteItem: async (itemId, mode = "all") => {
-    await repo.deleteItem(itemId, mode);
-    await get().loadZones();
+    const deleted = await repo.deleteItem(itemId, mode);
+    await refreshAllZones(get);
     scheduleReminderSync(get);
+    return async () => {
+      if (!deleted) return;
+      await repo.restoreItem(deleted);
+      await refreshAllZones(get);
+      scheduleReminderSync(get);
+    };
   },
 
   updateItem: async (itemId, input) => {
@@ -949,7 +973,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   moveItem: async (itemId, newZoneId) => {
     await repo.moveItem(itemId, newZoneId);
-    await get().loadZones();
+    await refreshAllZones(get);
   },
 
   // Stays within one zone, so no zone count changes: nothing to refresh.
@@ -965,10 +989,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   setItemsOutOfVan: async (itemIds, outOfVan) => {
     if (itemIds.length === 0) return;
     await repo.setItemsOutOfVan(itemIds, outOfVan);
-    // The kit spans every location, so the items may not all sit in the
-    // active one: refresh every location's tiles, then the active zones.
-    await get().reloadZonesByLocation();
-    await get().loadZones();
+    await refreshAllZones(get);
   },
 
   addWantedItem: async (name, season, notes) => {
@@ -980,21 +1001,19 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   deleteWantedItem: async (id) => {
-    await repo.deleteWantedItem(id);
+    const deleted = await repo.deleteWantedItem(id);
+    return async () => {
+      if (deleted) await repo.restoreWantedItem(deleted);
+    };
   },
 
   fulfillWantedItem: async (wanted, zoneId, outOfVan, quantity) => {
-    // The chosen zone can belong to any location (see setItemsOutOfVan).
-    const refresh = async () => {
-      await get().reloadZonesByLocation();
-      await get().loadZones();
-    };
     const itemId = generateId();
     await repo.fulfillWantedItem(wanted.id, itemId, zoneId, outOfVan, quantity);
-    await refresh();
+    await refreshAllZones(get);
     return async () => {
       await repo.undoFulfillWantedItem(itemId, wanted);
-      await refresh();
+      await refreshAllZones(get);
     };
   },
 
@@ -1247,7 +1266,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       outlineUndoStack: [],
       outlineRedoStack: [],
       outlineEditSessionSnapshot: null,
-      discardPrompt: null,
     });
     await get().loadZones();
   },
@@ -1256,7 +1274,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   // Android back button. Which session that is depends on the sub-mode: in
   // outline-edit only the outline is at stake, otherwise it's the whole
   // editing session.
-  requestDiscard: () => {
+  requestDiscard: async () => {
     const { editMode, outlineEditMode, undoStack, outlineUndoStack } = get();
     if (!editMode) return;
     // The undo stacks are empty exactly while the current state still matches
@@ -1268,17 +1286,23 @@ export const useAppStore = create<AppState>((set, get) => ({
       else get().cancelEditChanges();
       return;
     }
-    set({ discardPrompt: outlineEditMode ? "outline" : "session" });
-  },
-
-  dismissDiscard: () => set({ discardPrompt: null }),
-
-  // Reads the prompt rather than the live sub-mode, so it discards exactly what
-  // was asked about.
-  confirmDiscard: async () => {
-    const { discardPrompt } = get();
-    set({ discardPrompt: null });
-    if (discardPrompt === "outline") await get().cancelOutlineEdit();
-    else if (discardPrompt === "session") await get().cancelEditChanges();
+    const answer = await ask({
+      title: i18n.t(outlineEditMode ? "nav.discard_outline_title" : "nav.discard_edit_title"),
+      message: i18n.t(outlineEditMode ? "nav.discard_outline_body" : "nav.discard_edit_body"),
+      buttons: [
+        { key: "save", label: i18n.t("nav.discard_save"), tone: "primary" },
+        { key: "discard", label: i18n.t("sheet.unsaved_discard"), tone: "plainDanger" },
+        { key: "stay", label: i18n.t("sheet.unsaved_stay"), tone: "plain" },
+      ],
+      cancelKey: "stay",
+    });
+    // Every change is already stored, so keeping them is just leaving.
+    if (answer === "save") {
+      if (outlineEditMode) get().toggleOutlineEditMode();
+      else get().toggleEditMode();
+    } else if (answer === "discard") {
+      if (outlineEditMode) await get().cancelOutlineEdit();
+      else await get().cancelEditChanges();
+    }
   },
 }));

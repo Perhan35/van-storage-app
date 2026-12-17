@@ -16,6 +16,7 @@ import { DEFAULT_ZONE_COLOR, sanitizeHex } from "../utils/color";
 import { normalizeForSearch, matchesSearch } from "../utils/search";
 import { toSqliteTimestamp } from "../utils/date";
 import { canAddInto, canNestInto } from "../utils/itemTree";
+import { sanitizeReminderDays } from "../utils/reminder";
 import { sanitizeMinQuantity, sanitizeQuantity } from "../utils/shopping";
 import type { SQLiteDatabase } from "expo-sqlite";
 
@@ -216,14 +217,15 @@ export function insertItem(
 // straight into the zone).
 export type DeleteItemMode = "all" | "keep";
 
-export function deleteItem(itemId: string, mode: DeleteItemMode = "all"): Promise<void> {
+// Resolves to the deleted row, whole, so restoreItem can put it back. That
+// covers the item alone, not what was inside it.
+export function deleteItem(itemId: string, mode: DeleteItemMode = "all"): Promise<Item | null> {
   return withDb(async (db) => {
+    let deleted: Item | null = null;
     await db.withTransactionAsync(async () => {
-      const item = await db.getFirstAsync<{ parent_id: string | null }>(
-        "SELECT parent_id FROM items WHERE id = ?",
-        [itemId]
-      );
+      const item = await db.getFirstAsync<Item>("SELECT * FROM items WHERE id = ?", [itemId]);
       if (!item) return;
+      deleted = item;
       if (mode === "keep") {
         await db.runAsync(
           "UPDATE items SET parent_id = ?, updated_at = datetime('now') WHERE parent_id = ?",
@@ -237,6 +239,40 @@ export function deleteItem(itemId: string, mode: DeleteItemMode = "all"): Promis
         );
       }
       await syncAncestorsChecked(db, item.parent_id);
+    });
+    return deleted;
+  });
+}
+
+// Puts a row back exactly as it was read, whatever columns it has.
+async function insertRow(
+  db: SQLiteDatabase,
+  table: "items" | "wanted_items",
+  row: object
+): Promise<void> {
+  const columns = Object.keys(row);
+  await db.runAsync(
+    `INSERT INTO ${table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
+    Object.values(row)
+  );
+}
+
+// Takes a deletion back. The item returns to the one it was stored in if that
+// one is still there, else straight to its zone.
+export function restoreItem(item: Item): Promise<void> {
+  return withDb(async (db) => {
+    await db.withTransactionAsync(async () => {
+      const parent = item.parent_id
+        ? await db.getFirstAsync<{ zone_id: string }>("SELECT zone_id FROM items WHERE id = ?", [
+            item.parent_id,
+          ])
+        : null;
+      await insertRow(db, "items", {
+        ...item,
+        parent_id: parent ? item.parent_id : null,
+        zone_id: parent?.zone_id ?? item.zone_id,
+      });
+      await syncAncestorsChecked(db, parent ? item.parent_id : null);
     });
   });
 }
@@ -552,10 +588,17 @@ export function updateWantedItem(
   });
 }
 
-export function deleteWantedItem(id: string): Promise<void> {
+// Resolves to the deleted row, for restoreWantedItem.
+export function deleteWantedItem(id: string): Promise<WantedItem | null> {
   return withDb(async (db) => {
+    const row = await db.getFirstAsync<WantedItem>("SELECT * FROM wanted_items WHERE id = ?", [id]);
     await db.runAsync("DELETE FROM wanted_items WHERE id = ?", [id]);
+    return row;
   });
+}
+
+export function restoreWantedItem(row: WantedItem): Promise<void> {
+  return withDb((db) => insertRow(db, "wanted_items", row));
 }
 
 // An item that has to be bought, with what the shopping list needs to say why
@@ -1110,7 +1153,7 @@ export function importAllData(
             sanitizeSeason(item.season),
             item.checked ? 1 : 0,
             (item.expiration_date as string) ?? null,
-            (item.reminder_days as number) ?? 7,
+            sanitizeReminderDays(item.reminder_days),
             // Backups made before quantities existed have none of these.
             sanitizeQuantity(item.quantity),
             sanitizeMinQuantity(item.min_quantity),

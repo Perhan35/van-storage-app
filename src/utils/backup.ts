@@ -1,6 +1,7 @@
-import { Alert, Platform } from "react-native";
+import { Platform } from "react-native";
 import Constants from "expo-constants";
 import { exportAllData, ExportedData } from "../db/repository";
+import { askConfirm } from "../components/sheets/base/overlayStore";
 import i18n from "../i18n";
 
 // The export routine, shared by the Settings screen and the backup reminder's
@@ -53,25 +54,15 @@ function confirmMessage(data: ExportedData): string {
 }
 
 function askToConfirm(message: string): Promise<boolean> {
-  // react-native-web's Alert.alert does nothing, so the browser's own dialog
-  // stands in for it there.
-  if (Platform.OS === "web") return Promise.resolve(window.confirm(message));
-  return new Promise((resolve) => {
-    Alert.alert(
-      i18n.t("backup.export_confirm_title"),
-      message,
-      [
-        { text: i18n.t("map.cancel"), style: "cancel", onPress: () => resolve(false) },
-        { text: i18n.t("backup.export_confirm_btn"), onPress: () => resolve(true) },
-      ],
-      // Android: tapping outside the alert closes it without pressing a button.
-      { cancelable: true, onDismiss: () => resolve(false) }
-    );
+  return askConfirm({
+    title: message,
+    confirmLabel: i18n.t("backup.export_confirm_btn"),
+    cancelLabel: i18n.t("map.cancel"),
   });
 }
 
 // `onConfirmed` fires once the user says yes, so callers can show their
-// spinner for the export itself rather than behind the confirmation alert.
+// spinner for the export itself rather than behind the question.
 export async function runBackupExport(onConfirmed?: () => void): Promise<BackupResult> {
   try {
     const appVersion = Constants.expoConfig?.version ?? "";

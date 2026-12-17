@@ -10,6 +10,26 @@ export function formatExpiration(iso: string, locale: string): string {
   return new Date(y, m - 1, d).toLocaleDateString(locale);
 }
 
+// "5 janvier 2027", in the app's language.
+export function formatLongDate(date: Date, locale: string): string {
+  const text = date.toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric" });
+  // French writes the first of the month "1er", which Intl doesn't know.
+  return locale.startsWith("fr") ? text.replace(/^1 /, "1er ") : text;
+}
+
+export function formatLongIso(iso: string, locale: string): string {
+  return formatLongDate(parseIsoDate(iso), locale);
+}
+
+export function parseIsoDate(iso: string): Date {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+
+export function toIsoDate(date: Date): string {
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 // The DB stores timestamps the way SQLite's datetime('now') writes them:
 // "YYYY-MM-DD HH:MM:SS", UTC. Older backups also carry ISO strings
 // ("2026-09-08T17:06:17.334Z"), and the two don't sort or compare as text
