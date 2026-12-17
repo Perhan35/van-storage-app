@@ -38,8 +38,9 @@ export const ZONE_SNAP_GAP_SVG = 6;
 // zone a beat before the second one doesn't grab it.
 export const ZONE_GRAB_DELAY_MS = 400;
 
-// Map header icons while the shopping cart is there as a fifth one: smaller
-// than the usual 30 so the title keeps some room. Paper pads each icon by 8 on
-// both sides.
-export const HEADER_ICON_SIZE_WITH_CART = 26;
-export const HEADER_ICONS_WIDTH_WITH_CART = 5 * (HEADER_ICON_SIZE_WITH_CART + 16);
+// Map header icons, usually 30: a little smaller when the shopping cart is
+// there as a fifth one, or when they're folded (see MapHeaderIcons). Paper pads
+// each icon by 8 on both sides.
+export const HEADER_ICON_WIDTH = 30 + 16;
+export const HEADER_ICON_SIZE_SMALL = 26;
+export const HEADER_ICON_WIDTH_SMALL = HEADER_ICON_SIZE_SMALL + 16;

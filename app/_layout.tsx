@@ -1,7 +1,7 @@
 import React, { useEffect } from "react";
 import { View, StyleSheet, Text, Pressable, useColorScheme, LogBox } from "react-native";
 import { Stack, useRouter } from "expo-router";
-import { Badge, PaperProvider } from "react-native-paper";
+import { PaperProvider } from "react-native-paper";
 import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -12,8 +12,9 @@ import { paperDarkTheme, paperLightTheme, darkPalette, lightPalette } from "../s
 import { configureNotificationHandler } from "../src/notifications/reminders";
 import { OnboardingTutorial } from "../src/components/OnboardingTutorial";
 import { AnimatedSplash } from "../src/components/AnimatedSplash";
+import { HeaderBubble } from "../src/components/HeaderBubble";
 import { HeaderIcon } from "../src/components/HeaderIcon";
-import { HEADER_ICON_SIZE_WITH_CART } from "../src/components/layoutConstants";
+import { MapHeaderIcons } from "../src/components/MapHeaderIcons";
 import { DiscardEditChangesDialog } from "../src/components/dialogs/DiscardEditChangesDialog";
 import i18n from "../src/i18n";
 
@@ -64,7 +65,6 @@ const styles = StyleSheet.create({
   errorMessage: { textAlign: "center", fontSize: 16, fontWeight: "600", marginBottom: 8 },
   errorDetail: { textAlign: "center", fontSize: 13, marginBottom: 20 },
   retryButton: { paddingHorizontal: 24, paddingVertical: 12, borderRadius: 8 },
-  cartBadge: { position: "absolute", top: 0, right: 0 },
   retryLabel: { fontSize: 15, fontWeight: "600" },
 });
 
@@ -75,21 +75,12 @@ function GameHeaderRight() {
 }
 
 function HeaderRight() {
-  const router = useRouter();
   const { t } = useTranslation();
   const { palette } = useAppTheme();
   const editMode = useAppStore((s) => s.editMode);
   const toggleEditMode = useAppStore((s) => s.toggleEditMode);
   const outlineEditMode = useAppStore((s) => s.outlineEditMode);
   const toggleOutlineEditMode = useAppStore((s) => s.toggleOutlineEditMode);
-  // Editing zones/outline is meaningless in the all-locations overview, so the
-  // edit toggle is hidden there (#4).
-  const overviewMode = useAppStore((s) => s.overviewMode);
-  const seasonMode = useAppStore((s) => s.seasonMode);
-  const shoppingCount = useAppStore((s) => s.shoppingCount);
-  // The cart is a fifth icon: all of them shrink a little to leave the title
-  // some room (see titleMaxWidth in index.tsx).
-  const iconSize = !editMode && shoppingCount > 0 ? HEADER_ICON_SIZE_WITH_CART : 30;
   const undo = useAppStore((s) => s.undo);
   const redo = useAppStore((s) => s.redo);
   const canUndo = useAppStore((s) => s.undoStack.length > 0);
@@ -113,50 +104,10 @@ function HeaderRight() {
       style={{
         flexDirection: "row",
         alignItems: "center",
-        backgroundColor: palette.headerIconsBackground,
-        // Half of a 46px button (30px icon + Paper's padding): fully round ends.
-        borderRadius: 23,
       }}
     >
-      {!editMode && (
-        <HeaderIcon
-          icon={seasonMode === "winter" ? "snowflake" : "weather-sunny"}
-          tone="season"
-          size={iconSize}
-          accessibilityLabel={seasonMode === "winter" ? t("kit.open_winter") : t("kit.open_summer")}
-          onPress={() => router.push("/kit")}
-        />
-      )}
-      {!editMode && (
-        <HeaderIcon
-          icon="export"
-          tone="outOfVan"
-          size={iconSize}
-          onPress={() => router.push("/out-of-van")}
-        />
-      )}
-      {!editMode && (
-        <HeaderIcon icon="magnify" tone="search" size={iconSize} onPress={() => router.push("/search")} />
-      )}
-      {!editMode && shoppingCount > 0 && (
-        <View>
-          <HeaderIcon
-            icon="cart-outline"
-            tone="shopping"
-            size={iconSize}
-            accessibilityLabel={t("shop.open", { count: shoppingCount })}
-            onPress={() => router.push("/shopping")}
-          />
-          <View pointerEvents="none" style={styles.cartBadge}>
-            <Badge
-              size={18}
-              style={{ backgroundColor: palette.shopping, color: palette.onShopping }}
-            >
-              {shoppingCount > 99 ? "99+" : shoppingCount}
-            </Badge>
-          </View>
-        </View>
-      )}
+      <HeaderBubble />
+      {!editMode && <MapHeaderIcons />}
       {editMode && (
         <>
           {/* Hidden while editing the outline: the polygon toggle is the way
@@ -212,20 +163,16 @@ function HeaderRight() {
           />
         </>
       )}
-      {!overviewMode && (
+      {editMode && (
         // In outline-edit, the check confirms the outline and returns to zone
-        // editing (stays in edit mode); otherwise it toggles edit mode itself.
+        // editing (stays in edit mode); otherwise it ends the edit session.
         <HeaderIcon
-          icon={editMode ? "check" : "cursor-move"}
-          tone={editMode ? "success" : "accent"}
-          size={iconSize}
+          icon="check"
+          tone="success"
+          size={30}
           accessibilityLabel={outlineEditMode ? t("nav.confirm_outline") : undefined}
           onPress={outlineEditMode ? toggleOutlineEditMode : toggleEditMode}
         />
-      )}
-      {/* Settings are reachable from the all-locations overview only. */}
-      {overviewMode && !editMode && (
-        <HeaderIcon icon="cog" tone="utility" size={iconSize} onPress={() => router.push("/settings")} />
       )}
 
       {/* Renders through Paper's portal, so it fills the screen rather than

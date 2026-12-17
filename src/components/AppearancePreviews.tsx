@@ -3,6 +3,8 @@ import { StyleSheet, Text, View } from "react-native";
 import { Icon } from "react-native-paper";
 import { useTranslation } from "react-i18next";
 import { useAppTheme } from "../theme/useAppTheme";
+import { HeaderBubble } from "./HeaderBubble";
+import type { PinnableHeaderIcon } from "../store/useAppStore";
 import { getReadableTextColor, hexToRgba } from "../utils/color";
 
 // Miniatures shown under the Appearance switches in Settings: both settings
@@ -13,11 +15,11 @@ import { getReadableTextColor, hexToRgba } from "../utils/color";
 
 const SAMPLE_ZONE_COLOR = "#26A69A";
 
-function PreviewFrame({ children }: { children: React.ReactNode }) {
+function PreviewFrame({ children, short }: { children: React.ReactNode; short?: boolean }) {
   const { palette } = useAppTheme();
   return (
     <View
-      style={[styles.frame, { backgroundColor: palette.surfaceVariant }]}
+      style={[styles.frame, short && styles.frameShort, { backgroundColor: palette.surfaceVariant }]}
       pointerEvents="none"
       accessible={false}
       accessibilityElementsHidden
@@ -135,6 +137,51 @@ export function ZoneColorPreview({ fullScreen }: { fullScreen: boolean }) {
   );
 }
 
+// Mirrors the map header with a name too long to leave room for every icon.
+export function HeaderIconsPreview({
+  icons,
+  pinned,
+}: {
+  icons: { key: PinnableHeaderIcon; icon: string }[];
+  pinned: PinnableHeaderIcon[];
+}) {
+  const { palette } = useAppTheme();
+  const colors: Record<PinnableHeaderIcon, string> = {
+    kit: palette.headerSeason,
+    out: palette.headerOutOfVan,
+    search: palette.headerSearch,
+    cart: palette.headerShopping,
+    move: palette.headerAccent,
+  };
+  const { t } = useTranslation();
+  return (
+    <PreviewFrame short>
+      <View style={[styles.mapBar, { backgroundColor: palette.headerBackground }]}>
+        <Icon source="chevron-left" size={22} color={palette.headerTint} />
+        <Text
+          allowFontScaling={false}
+          numberOfLines={1}
+          ellipsizeMode="clip"
+          style={[styles.mapTitle, { color: palette.headerTint }]}
+        >
+          {t("settings.preview_location")}
+        </Text>
+        <View style={styles.mapIcons}>
+          <HeaderBubble />
+          {icons
+            .filter(({ key }) => pinned.includes(key))
+            .map(({ key, icon }) => (
+              <Icon key={key} source={icon} size={18} color={colors[key]} />
+            ))}
+          {pinned.length < icons.length && (
+            <Icon source="dots-vertical" size={18} color={palette.headerMore} />
+          )}
+        </View>
+      </View>
+    </PreviewFrame>
+  );
+}
+
 const styles = StyleSheet.create({
   // Fixed height so the rest of the page stays put when the menu header
   // appears or disappears.
@@ -144,6 +191,24 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
+  },
+  frameShort: { height: 84 },
+  mapBar: {
+    width: 240,
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 8,
+    paddingHorizontal: 8,
+    borderRadius: 10,
+  },
+  mapTitle: { flex: 1, fontSize: 15, fontWeight: "700", marginRight: 8 },
+  mapIcons: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 4,
+    paddingHorizontal: 6,
+    borderRadius: 13,
   },
   card: { width: 190, borderWidth: 1, borderRadius: 14, overflow: "hidden" },
   menu: { paddingVertical: 4 },

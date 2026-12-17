@@ -5,10 +5,11 @@ import {
   Pressable,
   BackHandler,
   AppState,
+  Platform,
   useWindowDimensions,
 } from "react-native";
 import type { ViewInstance } from "react-native";
-import { useRouter, useNavigation, useFocusEffect } from "expo-router";
+import { useRouter, useNavigation, useFocusEffect, useIsFocused } from "expo-router";
 import { FAB, Text, Button, IconButton } from "react-native-paper";
 import Animated, {
   useSharedValue,
@@ -60,20 +61,29 @@ import { plusIcon, tagFabStyle, FAB_RADIUS_SMALL } from "../src/components/AddFa
 import { ItemInput, LabelSide, LabelDef } from "../src/db/database";
 import { listItemsWithExpiration } from "../src/db/repository";
 import { getExpirationStatus } from "../src/utils/expiration";
-import { DEFAULT_CANVAS_H, HEADER_ICONS_WIDTH_WITH_CART } from "../src/components/layoutConstants";
+import { HeaderBubble } from "../src/components/HeaderBubble";
+import { MarqueeText } from "../src/components/MarqueeText";
+import {
+  DEFAULT_CANVAS_H,
+  HEADER_ICON_WIDTH,
+  HEADER_ICON_WIDTH_SMALL,
+} from "../src/components/layoutConstants";
 import { triggerHaptic } from "../src/utils/haptics";
 
 const DIVE_FADE_PEAK = 0.5;
 // Around the header title: the "back to locations" chevron with its own
 // margins, and the space kept at both ends of the bar and before the icons.
-const HEADER_BACK_WIDTH = 48;
-const HEADER_SIDE_MARGINS = 44;
+const HEADER_BACK_WIDTH = 50;
+// iOS pads its own glass bubbles on top of that.
+const HEADER_SIDE_MARGINS = Platform.OS === "ios" ? 60 : 44;
 const HEADER_TITLE_SIZE = 22;
 const HEADER_TITLE_MIN_SIZE = 14;
 // Average width of a bold character, as a share of the font size.
 const HEADER_TITLE_CHAR_RATIO = 0.54;
 
-// The largest size at which the title should fit on one line. Worked out here
+// The largest size at which the app's own name (the overview's title) should fit
+// on one line; a location's name keeps its size and folds the icons instead (see
+// iconsFolded). Worked out here
 // because adjustsFontSizeToFit does nothing on web; it stays on as a safety net
 // for enlarged system fonts.
 function headerTitleSize(title: string, maxWidth: number | undefined) {
@@ -95,6 +105,7 @@ const DIVE_PUSH_DELAY = Math.round(DIVE_IN_DURATION * 0.3);
 export default function VanMapScreen() {
   const router = useRouter();
   const navigation = useNavigation();
+  const isFocused = useIsFocused();
   const { t } = useTranslation();
   const { palette } = useAppTheme();
   const initialized = useAppStore((s) => s.initialized);
@@ -115,6 +126,10 @@ export default function VanMapScreen() {
   const locationCount = useAppStore((s) => s.locations.length);
   const shoppingCount = useAppStore((s) => s.shoppingCount);
   const reloadShoppingCount = useAppStore((s) => s.reloadShoppingCount);
+  const pinnedHeaderIcons = useAppStore((s) => s.pinnedHeaderIcons);
+  const headerIconsOpen = useAppStore((s) => s.headerIconsOpen);
+  const setHeaderIconsFolded = useAppStore((s) => s.setHeaderIconsFolded);
+  const setHeaderIconsOpen = useAppStore((s) => s.setHeaderIconsOpen);
   const { width: windowWidth } = useWindowDimensions();
   const setActiveLocation = useAppStore((s) => s.setActiveLocation);
   const addLocation = useAppStore((s) => s.addLocation);
@@ -258,6 +273,19 @@ export default function VanMapScreen() {
   const titleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const headerOpacity = useSharedValue(1);
   const headerFadeStyle = useAnimatedStyle(() => ({ opacity: headerOpacity.value }));
+  // The name also steps aside while the header's folded icons are unrolled over
+  // it (see MapHeaderIcons).
+  const titleAside = useSharedValue(0);
+  const titleStyle = useAnimatedStyle(() => ({
+    opacity: headerOpacity.value * (1 - titleAside.value),
+    transform: [{ translateX: -14 * titleAside.value }],
+  }));
+  useEffect(() => {
+    // Out of the way before the icons get there, and back once they've left.
+    titleAside.value = headerIconsOpen
+      ? withTiming(1, { duration: 150 })
+      : withDelay(140, withTiming(0, { duration: 200 }));
+  }, [headerIconsOpen, titleAside]);
 
   const beginTitleSwap = useCallback((toOverview: boolean) => {
     if (titleTimer.current) clearTimeout(titleTimer.current);
@@ -455,15 +483,31 @@ export default function VanMapScreen() {
     }, [initialized, overviewMode, activeLocationId, locationCount, reloadShoppingCount])
   );
 
-  // With the cart there, the title has to fit in what five icons leave: the
-  // native header would otherwise let the two overlap. Undefined = no limit.
-  const titleMaxWidth =
-    shoppingCount > 0 && !editMode
-      ? windowWidth -
-        HEADER_ICONS_WIDTH_WITH_CART -
-        (titleOverview ? 0 : HEADER_BACK_WIDTH) -
-        HEADER_SIDE_MARGINS
-      : undefined;
+  // The native header lets the title and the icons overlap, so what fits is
+  // worked out here: first the room left with every icon showing.
+  const hasCart = shoppingCount > 0;
+  const allIconsWidth = hasCart ? 5 * HEADER_ICON_WIDTH_SMALL : 4 * HEADER_ICON_WIDTH;
+  const overviewTitleWidth = hasCart
+    ? windowWidth - allIconsWidth - HEADER_SIDE_MARGINS
+    : undefined;
+  const locationRoom = windowWidth - HEADER_BACK_WIDTH - HEADER_SIDE_MARGINS;
+  // A location's name wider than that folds the icons behind ⋮. Always compared
+  // with the unfolded room: judged on the room there is right now, folding would
+  // make the name fit, which would unfold the icons again, and so on.
+  const locationTitle = t("nav.app_title_named", { name: activeLocation?.name ?? "" });
+  const [locationTitleWidth, setLocationTitleWidth] = useState(0);
+  const iconsFolded =
+    !overviewMode && !editMode && locationTitleWidth > locationRoom - allIconsWidth;
+  const iconCount = hasCart ? 5 : 4;
+  const pinnedCount = pinnedHeaderIcons.filter((icon) => icon !== "cart" || hasCart).length;
+  // ⋮ takes a place too, unless everything is pinned and nothing is behind it.
+  const shownIcons = pinnedCount < iconCount ? pinnedCount + 1 : iconCount;
+  const locationTitleRoom =
+    locationRoom - (iconsFolded ? shownIcons * HEADER_ICON_WIDTH_SMALL : allIconsWidth);
+
+  useEffect(() => {
+    setHeaderIconsFolded(iconsFolded);
+  }, [iconsFolded, setHeaderIconsFolded]);
 
   const handleTitlePress = () => {
     goToOverview();
@@ -478,17 +522,17 @@ export default function VanMapScreen() {
   // they change together at the bottom of the dip while the layers are flying.
   useEffect(() => {
     const appTitle = t("nav.app_title");
-    const locationTitle = t("nav.app_title_named", { name: activeLocation?.name ?? "" });
     navigation.setOptions({
       headerLeft:
         !editMode && !titleOverview
           ? () => (
-              <Animated.View style={headerFadeStyle}>
+              <Animated.View style={[headerFadeStyle, styles.headerBack]}>
+                <HeaderBubble />
                 <IconButton
                   icon="chevron-left"
                   size={36}
-                  iconColor={palette.headerTint}
-                  style={{ margin: 0, width: 36, height: 36 }}
+                  iconColor={palette.headerBack}
+                  style={styles.headerBackButton}
                   accessibilityLabel={t("nav.back_to_locations")}
                   onPress={goToOverview}
                 />
@@ -496,8 +540,10 @@ export default function VanMapScreen() {
             )
           : undefined,
       headerTitle: () => (
-        <Animated.View style={[headerFadeStyle, { maxWidth: titleMaxWidth }]}>
-          <Pressable onPress={handleTitlePress} disabled={editMode || titleOverview}>
+        <Animated.View
+          style={[titleStyle, { maxWidth: titleOverview ? overviewTitleWidth : undefined }]}
+        >
+          <Pressable onPress={handleTitlePress} disabled={editMode || titleOverview || headerIconsOpen}>
             {!editMode && titleOverview ? (
               // All-locations overview: app name as the title, "Locations" as a
               // subtitle beneath it.
@@ -506,10 +552,10 @@ export default function VanMapScreen() {
                   style={{
                     color: palette.headerTint,
                     fontWeight: "bold",
-                    fontSize: headerTitleSize(appTitle, titleMaxWidth),
+                    fontSize: headerTitleSize(appTitle, overviewTitleWidth),
                   }}
                   numberOfLines={1}
-                  adjustsFontSizeToFit={titleMaxWidth !== undefined}
+                  adjustsFontSizeToFit={overviewTitleWidth !== undefined}
                   minimumFontScale={0.7}
                 >
                   {appTitle}
@@ -532,18 +578,13 @@ export default function VanMapScreen() {
               // Single location: location name as the title, zone count as a
               // subtitle beneath it.
               <View>
-                <Text
-                  style={{
-                    color: palette.headerTint,
-                    fontWeight: "bold",
-                    fontSize: headerTitleSize(locationTitle, titleMaxWidth),
-                  }}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit={titleMaxWidth !== undefined}
-                  minimumFontScale={0.7}
-                >
-                  {locationTitle}
-                </Text>
+                <MarqueeText
+                  text={locationTitle}
+                  textWidth={locationTitleWidth}
+                  width={locationTitleRoom}
+                  style={[styles.headerTitle, { color: palette.headerTint }]}
+                  paused={headerIconsOpen || !isFocused}
+                />
                 <Text
                   style={{ color: palette.headerTint, opacity: 0.8, fontSize: 14 }}
                   numberOfLines={1}
@@ -560,12 +601,18 @@ export default function VanMapScreen() {
     navigation,
     editMode,
     titleOverview,
-    activeLocation?.name,
+    locationTitle,
+    locationTitleWidth,
+    locationTitleRoom,
+    headerIconsOpen,
+    isFocused,
     zones.length,
     locationCount,
-    titleMaxWidth,
+    overviewTitleWidth,
     palette.headerTint,
+    palette.headerBack,
     headerFadeStyle,
+    titleStyle,
     t,
     goToOverview,
   ]);
@@ -829,6 +876,24 @@ export default function VanMapScreen() {
       onLayout={handleContainerLayout}
       style={[styles.container, { backgroundColor: palette.background }]}
     >
+      {/* Never seen: learns how wide the location's name is on one line, in the
+          header's own font, whatever room the header has for it. */}
+      <View
+        style={styles.titleMeasurer}
+        pointerEvents="none"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        aria-hidden
+      >
+        <Text
+          style={styles.headerTitle}
+          numberOfLines={1}
+          onLayout={(e) => setLocationTitleWidth(Math.ceil(e.nativeEvent.layout.width))}
+        >
+          {locationTitle}
+        </Text>
+      </View>
+
       {/* Both layers are mounted together only while a flight is running. The
           grid is rendered first so the map sits above it: on the way in the map
           grows out of the tile it's covering, on the way out it dissolves off
@@ -950,11 +1015,39 @@ export default function VanMapScreen() {
       />
 
       <BackupReminderDialog />
+
+      {/* A tap on the map folds the header's icons back, rather than open the
+          zone under it. */}
+      {headerIconsOpen && (
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={() => setHeaderIconsOpen(false)}
+          accessible={false}
+          importantForAccessibility="no"
+        />
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  // On Android, as wide as the folded ⋮ bubble across from it, and set apart from
+  // the title, which the native header would put right against it.
+  headerBack: Platform.OS === "android" ? { marginRight: 8 } : {},
+  headerBackButton:
+    Platform.OS === "android"
+      ? { margin: 0, width: 42, height: 42 }
+      : { margin: 0, width: 36, height: 36 },
+  headerTitle: { fontWeight: "bold", fontSize: HEADER_TITLE_SIZE },
+  // Wide enough for any name; its children shrink to their own width.
+  titleMeasurer: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    width: 4000,
+    flexDirection: "row",
+    opacity: 0,
+  },
   container: { flex: 1 },
   centered: { justifyContent: "center", alignItems: "center", padding: 24 },
 });

@@ -57,9 +57,14 @@ export type Palette = {
   kitHome: string;
   kitAction: string;
   onKitAction: string;
-  // Backdrop behind the map header's right-hand icons. Only light mode on
-  // Android fills it in (see androidLightHeaderIcons).
+  // Bubble behind the map header's buttons, and its thin bright edge. Only
+  // filled in on Android (see HeaderBubble).
   headerIconsBackground: string;
+  headerIconsRim: string;
+  // The ⋮ / ✕ button the map header's icons fold behind, and the "back to
+  // locations" chevron.
+  headerMore: string;
+  headerBack: string;
   // Edit-mode and outline toggles. Same coral as `secondary`, except on that
   // backdrop, where coral is too pale.
   headerAccent: string;
@@ -80,20 +85,30 @@ export type Palette = {
 // Light mode's header icon colors are picked for hue and lean on the light glass
 // bubble iOS 26+ draws behind header buttons. Android draws nothing there, so
 // most landed straight on the blue bar at 1.0-1.9:1 and all but vanished. There
-// the app draws its own white bubble, with shades deep enough to clear 3:1 on
-// it. Ratios are against headerIconsBackground, not headerBackground.
+// the app draws a bubble that looks like it (see HeaderBubble), with shades deep
+// enough to clear 3:1 on it. Ratios are against headerIconsBackground, not
+// headerBackground.
 const androidLightHeaderIcons = {
-  headerIconsBackground: "#FFFFFF",
-  headerAccent: "#E64A19", // 3.92:1
-  headerActionTint: "#1F3F63", // 10.77:1
-  headerActionTintMuted: "#8A939C", // 3.12:1
-  headerOutOfVan: "#B26A00", // 4.24:1
-  headerSearch: "#00796B", // 5.32:1
-  headerShopping: "#7B1FA2", // 8.20:1
-  headerUtility: "#616161", // 6.19:1
-  headerSeason: "#2F6FB5", // 5.17:1
-  headerDanger: "#D32F2F", // 4.98:1
-  headerSuccess: "#2E7D32", // 5.13:1
+  headerIconsBackground: "#B2DBFF", // sampled from the iOS bubble on this bar
+  headerIconsRim: "#D2F7FF",
+  headerAccent: "#BF360C", // 3.86:1
+  headerActionTint: "#1F3F63", // 7.42:1
+  headerActionTintMuted: "#5F7489", // 3.33:1
+  headerOutOfVan: "#945500", // 4.07:1
+  headerSearch: "#00695C", // 4.56:1
+  headerShopping: "#7B1FA2", // 5.65:1
+  headerUtility: "#5A5A5A", // 4.75:1
+  headerSeason: "#245C9A", // 4.71:1
+  headerDanger: "#C62828", // 3.87:1
+  headerSuccess: "#276B2B", // 4.49:1
+  headerMore: "#1F3F63", // 7.42:1
+  headerBack: "#1F3F63", // 7.42:1
+} satisfies Partial<Palette>;
+
+// Every dark icon color clears 4.5:1 on it.
+const androidDarkHeaderBubble = {
+  headerIconsBackground: "#1D3850",
+  headerIconsRim: "#3F6484",
 } satisfies Partial<Palette>;
 
 export const lightPalette: Palette = {
@@ -128,6 +143,9 @@ export const lightPalette: Palette = {
   headerUtility: "#7a7a7a", // 2.00:1 — intentionally low, reads as quiet not disabled
   headerSeason: "#FFFFFF", // 3.34:1 — same white as the title
   headerIconsBackground: "transparent",
+  headerIconsRim: "transparent",
+  headerMore: "#FFFFFF", // 3.34:1 — same white as the title
+  headerBack: "#FFFFFF",
   headerAccent: "#FF8A65", // 1.44:1 — chosen for hue, not contrast
   ...(Platform.OS === "android" ? androidLightHeaderIcons : null),
   kitVan: "#2F6FB5", // 5.17:1 on surface
@@ -168,6 +186,10 @@ export const darkPalette: Palette = {
   headerUtility: "#94A0AB", // 6.72:1 — cool steel-gray, reads as quiet not disabled
   headerSeason: "#E1F5FE", // 15.96:1 — icy white
   headerIconsBackground: "transparent",
+  headerIconsRim: "transparent",
+  headerMore: "#FFFFFF",
+  headerBack: "#FFFFFF",
+  ...(Platform.OS === "android" ? androidDarkHeaderBubble : null),
   headerAccent: "#FF8A65",
   kitVan: "#5BA3E6", // 6.21:1 on surface
   kitHome: "#FFB74D", // 9.63:1 on surface

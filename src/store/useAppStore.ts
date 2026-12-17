@@ -22,6 +22,10 @@ import i18n, { applyLanguage, isLanguagePreference, LanguagePreference } from ".
 export type ThemeMode = "auto" | "light" | "dark";
 export type SeasonMode = "summer" | "winter";
 
+// The map header icons that can be kept out of the ⋮ button (see MapHeaderIcons).
+export const PINNABLE_HEADER_ICONS = ["kit", "out", "search", "cart", "move"] as const;
+export type PinnableHeaderIcon = (typeof PINNABLE_HEADER_ICONS)[number];
+
 // A frozen picture of where every zone sat at one moment, keyed by zone id.
 // The undo/redo stacks are lists of these; restoring one writes each zone
 // back to its recorded geometry.
@@ -145,6 +149,13 @@ type AppState = {
   // Whether a zone's color washes the whole zone-detail screen (true, the
   // default) or is confined to its header (false).
   zoneColorFullScreen: boolean;
+  // Which icons stay in the map header when a long location name folds the
+  // others behind ⋮.
+  pinnedHeaderIcons: PinnableHeaderIcon[];
+  // Not stored: the map screen says when the name is too long, and the header
+  // when its folded icons are showing (see MapHeaderIcons).
+  headerIconsFolded: boolean;
+  headerIconsOpen: boolean;
   // The user's choice, not the language actually in effect — "system" means
   // "whatever the device is set to". Read i18n.language for the resolved one.
   languagePreference: LanguagePreference;
@@ -223,6 +234,10 @@ type AppState = {
   reloadShowMenuHeader: () => Promise<void>;
   setZoneColorFullScreen: (full: boolean) => Promise<void>;
   reloadZoneColorFullScreen: () => Promise<void>;
+  setPinnedHeaderIcons: (icons: PinnableHeaderIcon[]) => Promise<void>;
+  reloadPinnedHeaderIcons: () => Promise<void>;
+  setHeaderIconsFolded: (folded: boolean) => void;
+  setHeaderIconsOpen: (open: boolean) => void;
   setLanguagePreference: (preference: LanguagePreference) => Promise<void>;
   reloadLanguagePreference: () => Promise<void>;
   setSeasonMode: (mode: SeasonMode) => Promise<void>;
@@ -343,6 +358,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   seasonMode: "summer",
   showMenuHeader: true,
   zoneColorFullScreen: true,
+  pinnedHeaderIcons: [],
+  headerIconsFolded: false,
+  headerIconsOpen: false,
   languagePreference: "system",
   remindersEnabled: false,
   backupRemindersEnabled: true,
@@ -378,6 +396,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         await get().reloadThemeMode();
         await get().reloadShowMenuHeader();
         await get().reloadZoneColorFullScreen();
+        await get().reloadPinnedHeaderIcons();
         await get().reloadSeasonMode();
         await get().reloadRemindersEnabled();
         await get().reloadBackupSettings();
@@ -681,6 +700,20 @@ export const useAppStore = create<AppState>((set, get) => ({
     const stored = await getPreference("zoneColorFullScreen");
     set({ zoneColorFullScreen: stored !== "off" });
   },
+
+  setPinnedHeaderIcons: async (icons) => {
+    set({ pinnedHeaderIcons: icons });
+    await setPreference("pinnedHeaderIcons", icons.join(","));
+  },
+
+  // Absence of a stored preference means none is pinned (the default).
+  reloadPinnedHeaderIcons: async () => {
+    const stored = (await getPreference("pinnedHeaderIcons"))?.split(",") ?? [];
+    set({ pinnedHeaderIcons: PINNABLE_HEADER_ICONS.filter((icon) => stored.includes(icon)) });
+  },
+
+  setHeaderIconsFolded: (folded) => set({ headerIconsFolded: folded }),
+  setHeaderIconsOpen: (open) => set({ headerIconsOpen: open }),
 
   setLanguagePreference: async (preference) => {
     set({ languagePreference: preference });
