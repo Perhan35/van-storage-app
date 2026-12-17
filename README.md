@@ -12,13 +12,13 @@ The app was built specifically for a **Citroën Jumpy / T&T Vans Aventourer** co
 - **Zones** — create, name, color, move, resize, split, and delete zones directly on the map (Edit mode), with magnetic edge-snapping while dragging/resizing and a per-zone fill-opacity control
 - **Items** — add items to a zone, edit them, move them between zones, attach free-text notes
 - **Out-of-van tracking** — mark items as "currently outside the van" so you can see at a glance what's been unpacked, with a dedicated screen filterable by zone and season
-- **Seasonal items** — tag items as summer/winter/none and switch the app's season mode from Settings; a changeover dialog walks you through what to load in and take out of the van
+- **Seasonal items** — tag items as summer/winter/none and switch the app's season mode from Settings; a changeover dialog walks you through what to load in and take out of the van (its Settings button shows how many of each)
 - **Season kit** — a header button (snowflake / sun) opens your winter or summer kit: what's in the van, what's still at home (load one or all), and a list of things you still need to get (opened from a location it covers that location only, from the overview every location); "Got it" turns a missing thing into a real item in the zone you pick. Missing things also show, greyed out, in search
 - **Quantities** — an item can have a quantity, shown as a "×4" badge on its row; tap the badge to change it. Each item can also have a minimum, below which it needs buying
 - **Shopping list** — a header cart, shown only when there's something to buy, opens one list of everything to get: items down to their minimum, items marked "To buy" by hand, unchecked items of the checklist zones you choose, and the season kit's missing things. Ticking one asks how many you bought and puts them away, with an undo
-- **Long location names** — when a location's name doesn't fit beside the header buttons, they fold behind ⋮; pressing it unrolls them over the name, and they fold back after 5 seconds. A name that still doesn't fit scrolls. Settings choose which buttons always stay visible
+- **Long titles** — when a location's name (or, with the cart showing, the app's) doesn't fit beside the header buttons, they fold behind ⋮; pressing it unrolls them over the title, and they fold back after 5 seconds. A title that still doesn't fit scrolls. Settings choose which buttons always stay visible
 - **Checklists** — mark a zone as a checklist (e.g. a packing list) so its items can be individually checked off, with a one-tap reset for the whole zone
-- **Expiration tracking** — set an expiration date and reminder lead time (in days) per item; a startup dialog surfaces anything expired or expiring soon, and Settings has a full expiration overview
+- **Expiration tracking** — set an expiration date and reminder lead time (in days) per item; a startup dialog surfaces anything expired or expiring soon, and Settings has a full expiration overview, its button already counting what's expired, expiring soon and up to date
 - **Push notification reminders** — local notifications are scheduled automatically ahead of each item's expiration date (device build only, not on web or in Expo Go)
 - **Swipe actions** — swipe items left/right in zone and search views to toggle out-of-van status or (in checklist zones) checked status
 - **Search** — full-text search across item names and notes, with the same swipe actions as the zone view
@@ -66,6 +66,7 @@ my-inventory-app/
 │   │   ├── ItemCountBadge.tsx            # Item count badge
 │   │   ├── ColorPickerField.tsx          # Zone color picker
 │   │   ├── ExpirationField.tsx           # Expiration date + reminder-days picker
+│   │   ├── SettingsShortcutCard.tsx      # Settings button with live counts (season, expiration)
 │   │   ├── QuantityField.tsx             # Quantity + minimum, in both item dialogs
 │   │   ├── Stepper.tsx                   # − / number / + control
 │   │   ├── AnimatedCheckbox.tsx          # Checklist checkbox animation

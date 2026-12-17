@@ -1,8 +1,8 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { View, StyleSheet, Alert, ScrollView, Platform, ActionSheetIOS } from "react-native";
 import type { ViewInstance } from "react-native";
 import { Text, Button, Divider, Icon, SegmentedButtons, Switch } from "react-native-paper";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import Constants from "expo-constants";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, {
@@ -13,7 +13,15 @@ import Animated, {
   withSpring,
   withTiming,
 } from "react-native-reanimated";
-import { importAllData, isValidGeometry, isValidOutline } from "../src/db/repository";
+import {
+  importAllData,
+  isValidGeometry,
+  isValidOutline,
+  ItemWithExpiration,
+  listItemsWithExpiration,
+  listSeasonalItems,
+  SeasonalItem,
+} from "../src/db/repository";
 import { getTemplate } from "../src/db/templates";
 import {
   PINNABLE_HEADER_ICONS,
@@ -26,11 +34,15 @@ import { useTranslation } from "react-i18next";
 import { APP_LANGUAGES, LANGUAGE_LABELS, LanguagePreference } from "../src/i18n";
 import { useAppTheme } from "../src/theme/useAppTheme";
 import { HeaderIconsPreview, MenuHeaderPreview, ZoneColorPreview } from "../src/components/AppearancePreviews";
+import { SettingsShortcutCard } from "../src/components/SettingsShortcutCard";
+import { expirationIconColor, expirationIconName } from "../src/components/expirationIcon";
 import { ContextMenu } from "../src/components/ContextMenu";
 import { SeasonChangeoverDialog } from "../src/components/dialogs/SeasonChangeoverDialog";
 import { ExpirationOverviewDialog } from "../src/components/dialogs/ExpirationOverviewDialog";
 import { GameUnlockOverlay } from "../src/components/game/GameUnlockOverlay";
 import { runBackupExport } from "../src/utils/backup";
+import { ExpirationStatus, getExpirationStatus } from "../src/utils/expiration";
+import { splitSeasonChangeover } from "../src/utils/season";
 import { triggerLightHaptic } from "../src/utils/haptics";
 import {
   deleteImportSnapshot,
@@ -130,12 +142,54 @@ export default function SettingsScreen() {
     { key: "search", icon: "magnify", label: t("settings.header_icons_search") },
     { key: "cart", icon: "cart-outline", label: t("shop.title") },
     { key: "move", icon: "cursor-move", label: t("nav.edit_zones") },
+    // The home screen's own button, where "move" isn't shown.
+    { key: "settings", icon: "cog", label: `${t("nav.settings")} (${t("nav.app_title")})` },
   ];
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
   const [snapshotInfo, setSnapshotInfo] = useState<ImportSnapshotInfo | null>(null);
   const [changeoverVisible, setChangeoverVisible] = useState(false);
   const [overviewVisible, setOverviewVisible] = useState(false);
+  // What the season and expiration cards count. null until first loaded.
+  const [seasonalItems, setSeasonalItems] = useState<SeasonalItem[] | null>(null);
+  const [expiringItems, setExpiringItems] = useState<ItemWithExpiration[] | null>(null);
+
+  const loadCardItems = useCallback(async () => {
+    try {
+      const [seasonal, expiring] = await Promise.all([
+        listSeasonalItems(),
+        listItemsWithExpiration(),
+      ]);
+      setSeasonalItems(seasonal);
+      setExpiringItems(expiring);
+    } catch (e) {
+      console.warn("Loading the settings cards failed", e);
+    }
+  }, []);
+
+  // On every return to the screen: both lists can lead to an item's zone,
+  // where it may be edited before coming back.
+  useFocusEffect(
+    useCallback(() => {
+      loadCardItems();
+    }, [loadCardItems])
+  );
+
+  const changeover = useMemo(
+    () => (seasonalItems ? splitSeasonChangeover(seasonalItems, seasonMode) : null),
+    [seasonalItems, seasonMode]
+  );
+  const nothingToChange =
+    !!changeover && changeover.toRemove.length === 0 && changeover.toAdd.length === 0;
+
+  const expirationCounts = useMemo(() => {
+    if (!expiringItems) return null;
+    const counts: Record<ExpirationStatus, number> = { expired: 0, soon: 0, ok: 0 };
+    for (const item of expiringItems) {
+      counts[getExpirationStatus(item.expiration_date as string, item.reminder_days)]++;
+    }
+    return counts;
+  }, [expiringItems]);
   // Android only: the measured rect of the language button, so the dropdown
   // can open flush beneath it. iOS and web use their own native pickers.
   const [languageAnchor, setLanguageAnchor] = useState<{
@@ -710,7 +764,11 @@ export default function SettingsScreen() {
               />
             </View>
           ))}
-          <HeaderIconsPreview icons={headerIconChoices} pinned={pinnedHeaderIcons} />
+          <HeaderIconsPreview
+            // The preview shows a location, which has no settings button.
+            icons={headerIconChoices.filter(({ key }) => key !== "settings")}
+            pinned={pinnedHeaderIcons}
+          />
         </View>
         <Divider />
         <View style={styles.section}>
@@ -728,14 +786,39 @@ export default function SettingsScreen() {
               { value: "winter", label: t("settings.season_winter"), icon: "snowflake" },
             ]}
           />
-          <Button
-            mode="text"
-            icon="clipboard-list-outline"
-            onPress={() => setChangeoverVisible(true)}
-            style={[styles.button, { marginTop: 16 }]}
-          >
-            {t("settings.season_reopen")}
-          </Button>
+          <View style={styles.seasonCard}>
+            <SettingsShortcutCard
+              icon={seasonMode === "winter" ? "snowflake" : "weather-sunny"}
+              accent={palette.kitAction}
+              title={t("settings.season_card")}
+              subtitle={
+                nothingToChange
+                  ? t("changeover.nothing")
+                  : t("changeover.title", { season: t(`season.${seasonMode}`) })
+              }
+              tiles={
+                nothingToChange
+                  ? undefined
+                  : [
+                      {
+                        key: "remove",
+                        icon: "export",
+                        color: palette.kitHome,
+                        count: changeover?.toRemove.length ?? null,
+                        label: t("changeover.to_remove"),
+                      },
+                      {
+                        key: "add",
+                        icon: "van-utility",
+                        color: palette.kitVan,
+                        count: changeover?.toAdd.length ?? null,
+                        label: t("changeover.to_add"),
+                      },
+                    ]
+              }
+              onPress={() => setChangeoverVisible(true)}
+            />
+          </View>
         </View>
         <Divider />
         <View style={styles.section}>
@@ -749,14 +832,32 @@ export default function SettingsScreen() {
             <Text variant="bodyMedium">{t("settings.reminders_enabled")}</Text>
             <Switch value={remindersEnabled} onValueChange={handleToggleReminders} />
           </View>
-          <Button
-            mode="text"
+          <SettingsShortcutCard
             icon="calendar-clock"
+            accent={palette.warningOn}
+            title={t("expiration.overview_title")}
+            subtitle={
+              !expiringItems
+                ? "…"
+                : expiringItems.length === 0
+                  ? t("expiration.empty")
+                  : t("settings.expiration_card_count", { count: expiringItems.length })
+            }
+            tiles={
+              expiringItems?.length === 0
+                ? undefined
+                : (["expired", "soon", "ok"] as const).map((status) => ({
+                    key: status,
+                    icon: expirationIconName(status),
+                    color: status === "ok" ? palette.success : expirationIconColor(status, palette),
+                    count: expirationCounts?.[status] ?? null,
+                    label: t(`settings.expiration_card_${status}`, {
+                      count: expirationCounts?.[status] ?? 0,
+                    }),
+                  }))
+            }
             onPress={() => setOverviewVisible(true)}
-            style={styles.button}
-          >
-            {t("settings.view_expirations")}
-          </Button>
+          />
         </View>
         <Divider />
         <View style={styles.section}>
@@ -848,13 +949,19 @@ export default function SettingsScreen() {
         <SeasonChangeoverDialog
           visible={changeoverVisible}
           season={seasonMode}
-          onDismiss={() => setChangeoverVisible(false)}
+          onDismiss={() => {
+            setChangeoverVisible(false);
+            loadCardItems();
+          }}
         />
         <ExpirationOverviewDialog
           visible={overviewVisible}
           categories={["expired", "soon", "ok"]}
           title={t("expiration.overview_title")}
-          onDismiss={() => setOverviewVisible(false)}
+          onDismiss={() => {
+            setOverviewVisible(false);
+            loadCardItems();
+          }}
         />
         {/* Android's language picker: the app's own Material dropdown, since
             React Native exposes no native spinner. Never opened on iOS or web,
@@ -903,6 +1010,7 @@ const styles = StyleSheet.create({
   headerIconsLabel: { marginTop: 16, marginBottom: 4 },
   headerIconRow: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 8 },
   headerIconName: { flex: 1 },
+  seasonCard: { marginTop: 16 },
   switchRowSpaced: {
     marginTop: 16,
   },

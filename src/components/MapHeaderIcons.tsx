@@ -7,6 +7,7 @@ import {
   Pressable,
   StyleSheet,
   View,
+  useWindowDimensions,
 } from "react-native";
 import type { ViewInstance } from "react-native";
 import { useRouter } from "expo-router";
@@ -24,9 +25,7 @@ import { PinnableHeaderIcon, useAppStore } from "../store/useAppStore";
 import { useAppTheme } from "../theme/useAppTheme";
 import { HeaderBubble } from "./HeaderBubble";
 import { HeaderIcon } from "./HeaderIcon";
-import { HEADER_ICON_SIZE_SMALL, HEADER_ICON_WIDTH_SMALL } from "./layoutConstants";
-
-type IconKey = PinnableHeaderIcon | "settings";
+import { headerIconSize, headerIconWidth } from "./layoutConstants";
 
 // iOS 26+ draws the header's buttons inside a glass bubble of its own, sized to
 // what's in it: the icons unroll inside the header there, and the bubble
@@ -38,12 +37,11 @@ const OPEN_MS = 340;
 const CLOSE_MS = 260;
 // Left alone this long, the open icons fold back and give the name its place.
 const AUTO_CLOSE_MS = 5000;
-const CAPSULE_HEIGHT = HEADER_ICON_WIDTH_SMALL;
 
 /**
  * The map header's icons outside of edit mode.
  *
- * When the location's name is too long to sit beside them (`headerIconsFolded`,
+ * When the title is too long to sit beside them (`headerIconsFolded`,
  * worked out by the map screen), they fold behind a ⋮ button, except those
  * pinned in the settings. Pressing it unrolls all of them, over the name.
  */
@@ -62,19 +60,17 @@ export function MapHeaderIcons() {
   // back over the screen that icon opens.
   const chosen = useRef(false);
 
-  // Never left open behind the user's back: a location whose name fits, edit
+  // Never left open behind the user's back: a title that fits, edit
   // mode (which unmounts this), or coming back to the app all start folded.
   useEffect(() => {
     if (!folded) setOpen(false);
   }, [folded, setOpen]);
-  useEffect(() => () => setOpen(false), [setOpen]);
+  useEffect(() => () => setOpen(false), [overviewMode, setOpen]);
 
-  // The cart is a fifth icon: all of them shrink a little to leave the title
-  // some room (see index.tsx).
   const hasCart = shoppingCount > 0;
-  const size = folded || hasCart ? HEADER_ICON_SIZE_SMALL : 30;
+  const size = headerIconSize(useWindowDimensions().width);
 
-  const keys: IconKey[] = [
+  const keys: PinnableHeaderIcon[] = [
     "kit",
     "out",
     "search",
@@ -83,9 +79,9 @@ export function MapHeaderIcons() {
     // settings are reachable from there only.
     overviewMode ? "settings" : "move",
   ];
-  const isPinned = (key: IconKey) => (pinned as IconKey[]).includes(key);
+  const isPinned = (key: PinnableHeaderIcon) => pinned.includes(key);
 
-  const renderIcon = (key: IconKey) => {
+  const renderIcon = (key: PinnableHeaderIcon) => {
     // Folds the icons on the way out, so it isn't waiting open on return.
     const press = (action: () => void) => () => {
       chosen.current = true;
@@ -205,7 +201,7 @@ type FoldedProps = {
   onClose: () => void;
   chosenRef: React.RefObject<boolean>;
   countOnMore: number;
-  icons: { key: IconKey; pinned: boolean; node: React.ReactNode }[];
+  icons: { key: PinnableHeaderIcon; pinned: boolean; node: React.ReactNode }[];
 };
 
 /**
@@ -318,6 +314,7 @@ function FoldedInHeader(props: FoldedProps) {
 // unrolls on top, through Paper's portal.
 function FoldedOverHeader(props: FoldedProps) {
   const { open, onOpen, onClose, countOnMore, icons } = props;
+  const iconWidth = headerIconWidth(useWindowDimensions().width);
   const barRef = useRef<ViewInstance>(null);
   const rootRef = useRef<ViewInstance>(null);
   // Null until measured.
@@ -337,11 +334,11 @@ function FoldedOverHeader(props: FoldedProps) {
       barRef.current?.measureInWindow((x, y, w, h) => {
         setPlace({
           right: Math.max(0, rootX + rootW - (x + w)),
-          top: y - rootY + (h - CAPSULE_HEIGHT) / 2,
+          top: y - rootY + (h - iconWidth) / 2,
         });
       });
     });
-  }, []);
+  }, [iconWidth]);
 
   const capsuleStyle = useAnimatedStyle(() => ({
     opacity: interpolate(progress.value, [0, 0.12], [0, 1], "clamp"),
@@ -356,7 +353,14 @@ function FoldedOverHeader(props: FoldedProps) {
             <React.Fragment key={key}>{node}</React.Fragment>
           ))}
         {icons.some(({ pinned }) => !pinned) && (
-          <Toggle open={false} progress={folded} count={countOnMore} onPress={onOpen} />
+          <Toggle
+            open={false}
+            progress={folded}
+            // The capsule carries its own, and this one would stick out of its
+            // rounded end.
+            count={place ? 0 : countOnMore}
+            onPress={onOpen}
+          />
         )}
       </View>
       {unrolled && (
@@ -378,7 +382,7 @@ function FoldedOverHeader(props: FoldedProps) {
             />
             {place && (
               <Animated.View
-                style={[styles.row, styles.capsule, place, capsuleStyle]}
+                style={[styles.row, styles.capsule, { height: iconWidth }, place, capsuleStyle]}
                 onStartShouldSetResponderCapture={watchTouch}
               >
                 <HeaderBubble />
@@ -410,6 +414,8 @@ function Toggle({
   onPress: () => void;
 }) {
   const { t } = useTranslation();
+  const { width: windowWidth } = useWindowDimensions();
+  const iconWidth = headerIconWidth(windowWidth);
   const { palette } = useAppTheme();
   const dotsStyle = useAnimatedStyle(() => ({
     opacity: 1 - progress.value,
@@ -425,17 +431,17 @@ function Toggle({
   const countStyle = useAnimatedStyle(() => ({ opacity: 1 - progress.value }));
   return (
     <Pressable
-      style={styles.toggle}
+      style={{ width: iconWidth, height: iconWidth }}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={open ? t("nav.hide_icons") : t("nav.show_icons")}
       accessibilityState={{ expanded: open }}
     >
       <Animated.View style={[styles.toggleIcon, dotsStyle]}>
-        <Icon source="dots-vertical" size={HEADER_ICON_SIZE_SMALL} color={palette.headerMore} />
+        <Icon source="dots-vertical" size={headerIconSize(windowWidth)} color={palette.headerMore} />
       </Animated.View>
       <Animated.View style={[styles.toggleIcon, crossStyle]}>
-        <Icon source="close" size={HEADER_ICON_SIZE_SMALL} color={palette.headerMore} />
+        <Icon source="close" size={headerIconSize(windowWidth)} color={palette.headerMore} />
       </Animated.View>
       {count > 0 && (
         <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, countStyle]}>
@@ -458,15 +464,16 @@ function Slot({
   progress: SharedValue<number>;
   children: React.ReactNode;
 }) {
+  const iconWidth = headerIconWidth(useWindowDimensions().width);
   const style = useAnimatedStyle(() =>
     pinned
-      ? { width: HEADER_ICON_WIDTH_SMALL, opacity: 1 }
+      ? { width: iconWidth, opacity: 1 }
       : {
-          width: progress.value * HEADER_ICON_WIDTH_SMALL,
+          width: progress.value * iconWidth,
           opacity: interpolate(progress.value, [0.35, 1], [0, 1], "clamp"),
         }
   );
-  return <Animated.View style={[styles.slot, style]}>{children}</Animated.View>;
+  return <Animated.View style={[styles.slot, { height: iconWidth }, style]}>{children}</Animated.View>;
 }
 
 const styles = StyleSheet.create({
@@ -474,10 +481,8 @@ const styles = StyleSheet.create({
   badge: { position: "absolute", top: 0, right: 0 },
   capsule: {
     position: "absolute",
-    height: CAPSULE_HEIGHT,
   },
-  slot: { height: CAPSULE_HEIGHT, overflow: "hidden" },
-  toggle: { width: HEADER_ICON_WIDTH_SMALL, height: CAPSULE_HEIGHT },
+  slot: { overflow: "hidden" },
   toggleIcon: {
     position: "absolute",
     top: 0,

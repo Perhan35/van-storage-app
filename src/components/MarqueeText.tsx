@@ -14,6 +14,9 @@ import Animated, {
 
 const SPEED = 35; // px per second — slow enough to read along
 const PAUSE_MS = 1500; // at each end
+// Sliding for a few pixels is only fidgeting: below this the text is simply let
+// out of its room, so callers should keep that much to spare around it.
+const SPILL = 8;
 
 type Props = {
   text: string;
@@ -32,7 +35,8 @@ type Props = {
  */
 export function MarqueeText({ text, textWidth, width, style, paused = false }: Props) {
   const reducedMotion = useReducedMotion();
-  const overflow = Math.max(0, Math.ceil(textWidth - width));
+  const excess = Math.ceil(textWidth - width);
+  const overflow = excess > SPILL ? excess : 0;
   const slides = overflow > 0 && !reducedMotion;
   const x = useSharedValue(0);
 
@@ -55,7 +59,7 @@ export function MarqueeText({ text, textWidth, width, style, paused = false }: P
 
   if (!slides) {
     return (
-      <Text style={[style, { maxWidth: width }]} numberOfLines={1}>
+      <Text style={[style, { maxWidth: overflow > 0 ? width : width + SPILL }]} numberOfLines={1}>
         {text}
       </Text>
     );

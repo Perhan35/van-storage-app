@@ -152,6 +152,7 @@ export function HeaderIconsPreview({
     search: palette.headerSearch,
     cart: palette.headerShopping,
     move: palette.headerAccent,
+    settings: palette.headerUtility,
   };
   const { t } = useTranslation();
   return (
@@ -173,7 +174,7 @@ export function HeaderIconsPreview({
             .map(({ key, icon }) => (
               <Icon key={key} source={icon} size={18} color={colors[key]} />
             ))}
-          {pinned.length < icons.length && (
+          {icons.some(({ key }) => !pinned.includes(key)) && (
             <Icon source="dots-vertical" size={18} color={palette.headerMore} />
           )}
         </View>

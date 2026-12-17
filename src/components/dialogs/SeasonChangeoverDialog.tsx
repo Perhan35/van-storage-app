@@ -6,6 +6,7 @@ import { useRouter } from "expo-router";
 import { listSeasonalItems, SeasonalItem } from "../../db/repository";
 import { SeasonMode, useAppStore } from "../../store/useAppStore";
 import { useAppTheme } from "../../theme/useAppTheme";
+import { splitSeasonChangeover } from "../../utils/season";
 import { seasonIconName, seasonIconColor } from "../seasonIcon";
 
 type Props = {
@@ -31,16 +32,7 @@ export function SeasonChangeoverDialog({ visible, season, onDismiss }: Props) {
     if (visible) load();
   }, [visible, season, load]);
 
-  const opposite: SeasonMode = season === "summer" ? "winter" : "summer";
-
-  const toRemove = useMemo(
-    () => items.filter((i) => i.season === opposite && !i.out_of_van),
-    [items, opposite]
-  );
-  const toAdd = useMemo(
-    () => items.filter((i) => i.season === season && i.out_of_van),
-    [items, season]
-  );
+  const { toRemove, toAdd } = useMemo(() => splitSeasonChangeover(items, season), [items, season]);
 
   const handleApply = async (item: SeasonalItem, outOfVan: boolean) => {
     await setItemOutOfVan(item.id, outOfVan);

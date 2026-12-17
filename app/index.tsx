@@ -48,7 +48,7 @@ import {
   HEADER_FADE_DURATION,
   HEADER_FADE_EASING,
 } from "../src/components/locationTransition";
-import { useAppStore } from "../src/store/useAppStore";
+import { PinnableHeaderIcon, useAppStore } from "../src/store/useAppStore";
 import { useTranslation } from "react-i18next";
 import { useAppTheme } from "../src/theme/useAppTheme";
 import { CreateZoneDialog } from "../src/components/dialogs/CreateZoneDialog";
@@ -63,34 +63,19 @@ import { listItemsWithExpiration } from "../src/db/repository";
 import { getExpirationStatus } from "../src/utils/expiration";
 import { HeaderBubble } from "../src/components/HeaderBubble";
 import { MarqueeText } from "../src/components/MarqueeText";
-import {
-  DEFAULT_CANVAS_H,
-  HEADER_ICON_WIDTH,
-  HEADER_ICON_WIDTH_SMALL,
-} from "../src/components/layoutConstants";
+import { DEFAULT_CANVAS_H, headerIconWidth } from "../src/components/layoutConstants";
 import { triggerHaptic } from "../src/utils/haptics";
 
 const DIVE_FADE_PEAK = 0.5;
 // Around the header title: the "back to locations" chevron with its own
 // margins, and the space kept at both ends of the bar and before the icons.
-const HEADER_BACK_WIDTH = 50;
+const HEADER_BACK_WIDTH = Platform.OS === "android" ? 54 : 50;
 // iOS pads its own glass bubbles on top of that.
 const HEADER_SIDE_MARGINS = Platform.OS === "ios" ? 60 : 44;
 const HEADER_TITLE_SIZE = 22;
-const HEADER_TITLE_MIN_SIZE = 14;
-// Average width of a bold character, as a share of the font size.
-const HEADER_TITLE_CHAR_RATIO = 0.54;
-
-// The largest size at which the app's own name (the overview's title) should fit
-// on one line; a location's name keeps its size and folds the icons instead (see
-// iconsFolded). Worked out here
-// because adjustsFontSizeToFit does nothing on web; it stays on as a safety net
-// for enlarged system fonts.
-function headerTitleSize(title: string, maxWidth: number | undefined) {
-  if (maxWidth === undefined || title.length === 0) return HEADER_TITLE_SIZE;
-  const fitting = Math.floor(maxWidth / (title.length * HEADER_TITLE_CHAR_RATIO));
-  return Math.max(HEADER_TITLE_MIN_SIZE, Math.min(HEADER_TITLE_SIZE, fitting));
-}
+// The app's own name (the overview's title) may shrink down to this before the
+// icons fold to make room for it. A location's name never shrinks.
+const OVERVIEW_TITLE_MIN_SIZE = 16;
 // A startup still unfinished after this long isn't slow, it's stuck — a
 // database call that will never come back takes the whole startup sequence
 // with it (see resetDbConnection), and this screen would sit blank for as long
@@ -486,24 +471,38 @@ export default function VanMapScreen() {
   // The native header lets the title and the icons overlap, so what fits is
   // worked out here: first the room left with every icon showing.
   const hasCart = shoppingCount > 0;
-  const allIconsWidth = hasCart ? 5 * HEADER_ICON_WIDTH_SMALL : 4 * HEADER_ICON_WIDTH;
-  const overviewTitleWidth = hasCart
-    ? windowWidth - allIconsWidth - HEADER_SIDE_MARGINS
-    : undefined;
-  const locationRoom = windowWidth - HEADER_BACK_WIDTH - HEADER_SIDE_MARGINS;
-  // A location's name wider than that folds the icons behind ⋮. Always compared
-  // with the unfolded room: judged on the room there is right now, folding would
-  // make the name fit, which would unfold the icons again, and so on.
-  const locationTitle = t("nav.app_title_named", { name: activeLocation?.name ?? "" });
-  const [locationTitleWidth, setLocationTitleWidth] = useState(0);
-  const iconsFolded =
-    !overviewMode && !editMode && locationTitleWidth > locationRoom - allIconsWidth;
+  const iconWidth = headerIconWidth(windowWidth);
   const iconCount = hasCart ? 5 : 4;
-  const pinnedCount = pinnedHeaderIcons.filter((icon) => icon !== "cart" || hasCart).length;
-  // ⋮ takes a place too, unless everything is pinned and nothing is behind it.
-  const shownIcons = pinnedCount < iconCount ? pinnedCount + 1 : iconCount;
+  const overviewRoom = windowWidth - HEADER_SIDE_MARGINS;
+  const locationRoom = overviewRoom - HEADER_BACK_WIDTH;
+  const appTitle = t("nav.app_title");
+  const locationTitle = t("nav.app_title_named", { name: activeLocation?.name ?? "" });
+  const [appTitleWidth, setAppTitleWidth] = useState(0);
+  const [locationTitleWidth, setLocationTitleWidth] = useState(0);
+  // A title too wide for that folds the icons behind ⋮. Always compared with the
+  // unfolded room: judged on the room there is right now, folding would make the
+  // title fit, which would unfold the icons again, and so on.
+  const overviewFolds =
+    (appTitleWidth * OVERVIEW_TITLE_MIN_SIZE) / HEADER_TITLE_SIZE >
+    overviewRoom - iconCount * iconWidth;
+  const locationFolds = locationTitleWidth > locationRoom - iconCount * iconWidth;
+  const iconsFolded = !editMode && (overviewMode ? overviewFolds : locationFolds);
+  // The room left once folded. ⋮ takes a place too, unless everything is pinned
+  // and nothing is behind it.
+  const foldedIconsWidth = (notHere: PinnableHeaderIcon) => {
+    const pinnedCount = pinnedHeaderIcons.filter(
+      (icon) => icon !== notHere && (icon !== "cart" || hasCart)
+    ).length;
+    return Math.min(pinnedCount + 1, iconCount) * iconWidth;
+  };
+  const overviewTitleRoom =
+    overviewRoom - (overviewFolds ? foldedIconsWidth("move") : iconCount * iconWidth);
   const locationTitleRoom =
-    locationRoom - (iconsFolded ? shownIcons * HEADER_ICON_WIDTH_SMALL : allIconsWidth);
+    locationRoom - (locationFolds ? foldedIconsWidth("settings") : iconCount * iconWidth);
+  const overviewTitleSize =
+    overviewFolds || appTitleWidth <= overviewTitleRoom
+      ? HEADER_TITLE_SIZE
+      : Math.floor((HEADER_TITLE_SIZE * overviewTitleRoom) / appTitleWidth);
 
   useEffect(() => {
     setHeaderIconsFolded(iconsFolded);
@@ -521,7 +520,6 @@ export default function VanMapScreen() {
   // Both pieces read `titleOverview` rather than the store's `overviewMode`, so
   // they change together at the bottom of the dip while the layers are flying.
   useEffect(() => {
-    const appTitle = t("nav.app_title");
     navigation.setOptions({
       headerLeft:
         !editMode && !titleOverview
@@ -541,25 +539,23 @@ export default function VanMapScreen() {
           : undefined,
       headerTitle: () => (
         <Animated.View
-          style={[titleStyle, { maxWidth: titleOverview ? overviewTitleWidth : undefined }]}
+          style={titleStyle}
         >
           <Pressable onPress={handleTitlePress} disabled={editMode || titleOverview || headerIconsOpen}>
             {!editMode && titleOverview ? (
               // All-locations overview: app name as the title, "Locations" as a
               // subtitle beneath it.
               <View>
-                <Text
-                  style={{
-                    color: palette.headerTint,
-                    fontWeight: "bold",
-                    fontSize: headerTitleSize(appTitle, overviewTitleWidth),
-                  }}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit={overviewTitleWidth !== undefined}
-                  minimumFontScale={0.7}
-                >
-                  {appTitle}
-                </Text>
+                <MarqueeText
+                  text={appTitle}
+                  textWidth={(appTitleWidth * overviewTitleSize) / HEADER_TITLE_SIZE}
+                  width={overviewTitleRoom}
+                  style={[
+                    styles.headerTitle,
+                    { color: palette.headerTint, fontSize: overviewTitleSize },
+                  ]}
+                  paused={headerIconsOpen || !isFocused}
+                />
                 <Text
                   style={{ color: palette.headerTint, opacity: 0.8, fontSize: 14 }}
                   numberOfLines={1}
@@ -608,7 +604,10 @@ export default function VanMapScreen() {
     isFocused,
     zones.length,
     locationCount,
-    overviewTitleWidth,
+    appTitle,
+    appTitleWidth,
+    overviewTitleRoom,
+    overviewTitleSize,
     palette.headerTint,
     palette.headerBack,
     headerFadeStyle,
@@ -876,8 +875,8 @@ export default function VanMapScreen() {
       onLayout={handleContainerLayout}
       style={[styles.container, { backgroundColor: palette.background }]}
     >
-      {/* Never seen: learns how wide the location's name is on one line, in the
-          header's own font, whatever room the header has for it. */}
+      {/* Never seen: learns how wide both titles are on one line, in the header's
+          own font, whatever room the header has for them. */}
       <View
         style={styles.titleMeasurer}
         pointerEvents="none"
@@ -891,6 +890,13 @@ export default function VanMapScreen() {
           onLayout={(e) => setLocationTitleWidth(Math.ceil(e.nativeEvent.layout.width))}
         >
           {locationTitle}
+        </Text>
+        <Text
+          style={styles.headerTitle}
+          numberOfLines={1}
+          onLayout={(e) => setAppTitleWidth(Math.ceil(e.nativeEvent.layout.width))}
+        >
+          {appTitle}
         </Text>
       </View>
 
@@ -1031,12 +1037,12 @@ export default function VanMapScreen() {
 }
 
 const styles = StyleSheet.create({
-  // On Android, as wide as the folded ⋮ bubble across from it, and set apart from
+  // On Android, as wide as the ⋮ bubble across from it, and set apart from
   // the title, which the native header would put right against it.
   headerBack: Platform.OS === "android" ? { marginRight: 8 } : {},
   headerBackButton:
     Platform.OS === "android"
-      ? { margin: 0, width: 42, height: 42 }
+      ? { margin: 0, width: 46, height: 46 }
       : { margin: 0, width: 36, height: 36 },
   headerTitle: { fontWeight: "bold", fontSize: HEADER_TITLE_SIZE },
   // Wide enough for any name; its children shrink to their own width.

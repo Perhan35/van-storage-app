@@ -23,7 +23,14 @@ export type ThemeMode = "auto" | "light" | "dark";
 export type SeasonMode = "summer" | "winter";
 
 // The map header icons that can be kept out of the ⋮ button (see MapHeaderIcons).
-export const PINNABLE_HEADER_ICONS = ["kit", "out", "search", "cart", "move"] as const;
+export const PINNABLE_HEADER_ICONS = [
+  "kit",
+  "out",
+  "search",
+  "cart",
+  "move", // in a location only
+  "settings", // in the overview only
+] as const;
 export type PinnableHeaderIcon = (typeof PINNABLE_HEADER_ICONS)[number];
 
 // A frozen picture of where every zone sat at one moment, keyed by zone id.
