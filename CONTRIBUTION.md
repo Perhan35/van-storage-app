@@ -18,7 +18,7 @@ This document lists every command you need to install, run, test and deploy **My
 
 Required for every workflow:
 
-- **Node.js** ≥ 20.19.4 (or ≥ 22.13 / ≥ 24.3) — required by React Native 0.86; `node --version`
+- **Node.js** ≥ 22.13 (or ≥ 24.3 / ≥ 26) — required by React Native 0.88; `node --version`
 - **npm** ≥ 10 — `npm --version` (or `pnpm` / `yarn`, but the lockfile is `package-lock.json`)
 - **Git** — `git --version`
 
