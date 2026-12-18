@@ -1,0 +1,146 @@
+# Lending a location over Bluetooth — design notes
+
+Lend any location (van, house, garage, cellar…) to someone nearby: their phone gets a
+copy they can edit, and hands the changes back when they return it.
+**Status: built, never run over real Bluetooth.** The whole flow was checked between two
+browsers with a stand-in for the radio. What is left is in [section 8](#8-next-steps).
+
+_Written 2026-12-16, rewritten 2026-12-18 (codebase at `b1bc400`, v0.10.1). The 18
+December decisions replace the earlier design; see [section 7](#7-dropped-from-the-first-design)._
+
+---
+
+## 1. Decided
+
+| Topic | Decision |
+|---|---|
+| Scope | Any location. UI text uses the location's name, never "van". |
+| Wording | "Prêter" / "Prêté à Léa" / "Rendre". |
+| Devices | My Inventory is installed on both phones, iPhone or Android. |
+| Transport | Directly from phone to phone. No internet, no server, no account. |
+| When | Both phones are side by side when lending and when returning. Nothing is exchanged in between. |
+| Pairing | Each person enters their first name. Pick the other one by name, then check that both screens show the same 4-digit code. |
+| Content | The owner picks the location, its zones, and whether notes are included (off by default). |
+| Hidden zones | Not sent at all. The borrower can't tell they exist. |
+| Borrower's rights | Adds, moves, edits and deletes items in their own copy. Zones and the map are locked. |
+| Borrower's view | Listed with their own locations, with a "Prêté par …" badge. Found by search. Left out of their backups. |
+| Owner's rights | Can keep editing the location during the loan. |
+| Return | The owner reviews the changes one card at a time (accept / refuse). |
+| Many changes | "Accept the rest" button, and the review can be paused and resumed. Conflicts are always decided by hand. |
+| End of loan | The borrower's copy is erased automatically after the return exchange. |
+| No return exchange | The borrower can erase the copy after a warning. The owner can close the loan without receiving changes. |
+| Expiration reminders | On both phones by default. A setting on each phone turns off reminders for lent and borrowed locations. |
+| Shopping list | Borrowed items show in the borrower's "Courses", with the location's name. |
+| Season kit | Borrowed items never show in the borrower's kit. |
+
+## 2. User flow
+
+**Lending.** The owner opens "Prêter ce lieu", ticks the zones and sets the notes switch.
+The borrower opens "Recevoir un lieu". The owner taps the borrower's name, both check the
+code, the owner sends and the borrower accepts.
+
+**During the loan.** Each phone works alone, offline.
+
+**Returning.** The owner opens the loan and taps "Recevoir le retour", the borrower taps
+"Rendre". No code this time: the key agreed when lending proves who is who. The copy travels
+back, the owner's phone saves it and confirms, and only then does the borrower's phone erase
+it. The owner reviews the cards right away or later.
+
+Screens are in [src/components/loans/](../../src/components/loans/).
+
+## 3. Transport: Bluetooth Low Energy
+
+The payload is small: a real location with 30 zones and 646 items is about 11 KB once
+compressed, notes included. A few seconds over BLE is expected but **not measured**.
+
+| Option | iPhone ↔ Android | Verdict |
+|---|---|---|
+| BLE (GATT) | Yes | **Chosen** |
+| Google Nearby Connections | [Wi-Fi LAN is the only medium on iOS](https://github.com/google/nearby/blob/main/connections/README.md) | No: ties it to a Wi-Fi network |
+| Wi-Fi Aware | iOS 26+; [developers report failures with Android](https://developer.apple.com/forums/thread/790195) | Too early |
+| Apple Multipeer | iOS only | No |
+| Wi-Fi Direct | No iOS API | No |
+
+Library: [`munim-bluetooth`](https://github.com/munimtechnologies/munim-bluetooth) 0.11.1 and
+`react-native-nitro-modules`, both pinned. Only
+[transport.ts](../../src/loan/transport.ts) knows them; `transport.web.ts` hides the feature
+in a browser.
+
+- **Roles.** The phone that receives waits and is visible; the one that sends scans. Lending:
+  the borrower waits. Returning: the owner waits.
+- **Names.** Read from a characteristic after connecting, never advertised: passing a
+  `localName` renames the phone's Bluetooth adapter on Android.
+- **Code.** X25519 key exchange where the lender commits to its key first, so nobody in the
+  middle can pick a key that gives the same 4 digits. Everything after is sealed with
+  ChaCha20-Poly1305 and numbered.
+- **Cuts.** A message that stops arriving for 8 seconds ends the exchange. Sent again, a
+  loan replaces the first copy.
+- **Foreground only.** [withForegroundBluetoothOnly.js](../../plugins/withForegroundBluetoothOnly.js)
+  removes the background service the library adds on Android. The screen is kept on.
+- Both apps must be rebuilt. Bluetooth permission on both phones; Android 11 and older also
+  ask for location.
+
+## 4. Merging the changes back
+
+[ROADMAP step 4](../ROADMAP.md#step-4--device-to-device-sync) says merging needs tombstones.
+Lending doesn't: the owner's phone **keeps the exact snapshot it sent**, which allows a
+three-way comparison per item (snapshot / borrower's copy / owner's current data).
+
+| Snapshot | Borrower | Owner now | Result |
+|---|---|---|---|
+| present | changed | unchanged | Card: modified or moved |
+| present | missing | unchanged | Card: deleted |
+| missing | present | — | Card: added |
+| present | unchanged | anything | No card, the owner's version stays |
+| present | changed or missing | changed or missing | Conflict card, unless both ended up the same |
+
+Compare values, not `updated_at`: the two phones' clocks may differ.
+
+Traps:
+
+- **Notes left out.** The diff must not read a note that was never sent as a deleted note.
+- **Nested items.** Refusing an added group while accepting an item inside it would leave
+  that item without a parent. Put such an item directly in its zone.
+- **Deleted groups.** The card must say what happens to the contents, as `deleteItem` does.
+- **Zones that no longer exist.** The owner may have deleted the zone a change points to;
+  ask for another one.
+
+## 5. Storage
+
+- **Loan record (owner):** borrower's name, date, zones sent, notes on/off, snapshot, then
+  the returned copy and review progress. Must survive an app restart.
+- **Origin marker (borrower):** which locations are borrowed and from whom.
+- **Tags:** `tags.name_key` is unique across the whole app. Match the owner's tags to the
+  borrower's by `name_key` on the way out, and back again on return.
+- **Ids:** every loan has its own short ones (`z0`, `i12`). The real ones can't be reused:
+  a fresh install seeds its van with the same zone ids on every phone. The owner's loan
+  record maps them back; the borrower's rows are named `<loan>:i12`.
+- **Backups:** leave borrowed locations out of `exportAllData` and of the backup-reminder
+  fingerprint.
+- **Restoring a backup:** `importAllData` wipes everything. It must not silently drop a
+  borrowed location, or the owner's loan records.
+- **Expiration reminders:** erasing the copy must also cancel the reminders scheduled for it.
+- **Erasing:** only after the owner's phone confirms it has saved the returned copy. If the
+  connection drops before that, nothing is erased and the return can be retried.
+
+## 6. Known limits
+
+- The owner can't end a loan remotely. If the return exchange never happens, the copy stays
+  on the borrower's phone until they erase it.
+- Erasing is done by the app. It can't undo a screenshot or anything copied elsewhere.
+
+## 7. Dropped from the first design
+
+The 16 December version used an encrypted online copy opened from a link or QR code.
+Dropped: the online copy and its host, the borrower's web page, the file transport,
+look-and-report only access, the owner's update button, the reports list, the return date
+and the stop button.
+
+## 8. Next steps
+
+- [x] [Mockup](https://claude.ai/artifact/KGiAuYhTZDY3tYgg1ViTi7) approved (2026-12-18).
+- [x] Transport, encryption, storage, merge and screens. The separate Bluetooth test app was
+      skipped: the real app is the test.
+- [ ] Two phones, iPhone ↔ Android, in both directions: lend, cut halfway, return. Time it.
+- [ ] Android build (none made yet with the Bluetooth library).
+- [ ] Move this file out of `TODO/` once it has worked on two phones.

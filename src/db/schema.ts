@@ -65,6 +65,23 @@ export const MIGRATIONS = [
     PRIMARY KEY (item_id, tag_id)
   );`,
   `CREATE INDEX IF NOT EXISTS idx_item_tags_tag ON item_tags(tag_id);`,
+  // Locations lent to another phone, or borrowed from one (role: 'lent' or
+  // 'borrowed'). A borrowed location is an ordinary row of `locations`: only
+  // this table says whose it is. See db/loans.ts for what the JSON holds.
+  `CREATE TABLE IF NOT EXISTS loans (
+    id TEXT PRIMARY KEY,
+    role TEXT NOT NULL,
+    location_id TEXT NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
+    person TEXT NOT NULL,
+    loan_key TEXT NOT NULL,
+    sent TEXT NOT NULL,
+    ids TEXT,
+    created_tags TEXT,
+    returned TEXT,
+    review TEXT,
+    created_at TEXT DEFAULT (datetime('now'))
+  );`,
+  `CREATE INDEX IF NOT EXISTS idx_loans_location ON loans(location_id);`,
 ];
 
 // Column additions handled separately via PRAGMA table_info checks, since

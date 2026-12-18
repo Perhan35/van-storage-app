@@ -48,7 +48,7 @@ import {
   HEADER_FADE_DURATION,
   HEADER_FADE_EASING,
 } from "../src/components/locationTransition";
-import { PinnableHeaderIcon, useAppStore } from "../src/store/useAppStore";
+import { borrowedLoanOf, PinnableHeaderIcon, useAppStore } from "../src/store/useAppStore";
 import { useTranslation } from "react-i18next";
 import { useAppTheme } from "../src/theme/useAppTheme";
 import { ZoneFormValues, ZoneSheet } from "../src/components/sheets/ZoneSheet";
@@ -57,6 +57,9 @@ import { LocationFormValues, LocationSheet } from "../src/components/sheets/Loca
 import { ExpirationSheet } from "../src/components/sheets/ExpirationSheet";
 import { TagSetupSheet } from "../src/components/sheets/TagSetupSheet";
 import { BackupReminderSheet } from "../src/components/sheets/BackupReminderSheet";
+import { LoanSheets } from "../src/components/loans/LoanSheets";
+import { openLoanSheet } from "../src/components/loans/loanSheetStore";
+import { LOANS_SUPPORTED } from "../src/loan/transport";
 import { InscriptionSheet } from "../src/components/sheets/InscriptionSheet";
 import { plusIcon, tagFabStyle, FAB_RADIUS_SMALL } from "../src/components/AddFab";
 import { LabelSide, LabelDef } from "../src/db/database";
@@ -114,6 +117,8 @@ export default function VanMapScreen() {
   const activeLocation = useAppStore((s) =>
     s.locations.find((l) => l.id === s.activeLocationId)
   );
+  // Its items can be changed, its plan and zones can't.
+  const isBorrowed = useAppStore((s) => !!borrowedLoanOf(s.loans, s.activeLocationId));
   const locationCount = useAppStore((s) => s.locations.length);
   const shoppingCount = useAppStore((s) => s.shoppingCount);
   const reloadShoppingCount = useAppStore((s) => s.reloadShoppingCount);
@@ -483,7 +488,7 @@ export default function VanMapScreen() {
   // worked out here: first the room left with every icon showing.
   const hasCart = shoppingCount > 0;
   const iconWidth = headerIconWidth(windowWidth);
-  const iconCount = hasCart ? 5 : 4;
+  const iconCount = (hasCart ? 5 : 4) - (isBorrowed && !overviewMode ? 1 : 0);
   const overviewRoom = windowWidth - HEADER_SIDE_MARGINS;
   const locationRoom = overviewRoom - HEADER_BACK_WIDTH;
   const appTitle = t("nav.app_title");
@@ -502,7 +507,8 @@ export default function VanMapScreen() {
   // and nothing is behind it.
   const foldedIconsWidth = (notHere: PinnableHeaderIcon) => {
     const pinnedCount = pinnedHeaderIcons.filter(
-      (icon) => icon !== notHere && (icon !== "cart" || hasCart)
+      (icon) =>
+        icon !== notHere && (icon !== "cart" || hasCart) && (icon !== "move" || !isBorrowed)
     ).length;
     return Math.min(pinnedCount + 1, iconCount) * iconWidth;
   };
@@ -965,7 +971,7 @@ export default function VanMapScreen() {
             ref={zoomRef}
             panMinPointers={1}
             onLongPress={handleCanvasLongPress}
-            longPressEnabled={!editMode}
+            longPressEnabled={!editMode && !isBorrowed}
           >
             <VanLayoutSVG onZonePress={handleZonePress} onEditInscription={setEditingSide} />
           </ZoomableContainer>
@@ -993,12 +999,16 @@ export default function VanMapScreen() {
             onPress: openAddItem,
             style: { borderRadius: FAB_RADIUS_SMALL },
           },
-          {
-            icon: "shape-plus",
-            label: t("map.add_zone"),
-            onPress: () => setAddZoneVisible(true),
-            style: { borderRadius: FAB_RADIUS_SMALL },
-          },
+          ...(isBorrowed
+            ? []
+            : [
+                {
+                  icon: "shape-plus",
+                  label: t("map.add_zone"),
+                  onPress: () => setAddZoneVisible(true),
+                  style: { borderRadius: FAB_RADIUS_SMALL },
+                },
+              ]),
         ]}
         onStateChange={({ open }) => setFabOpen(open)}
         fabStyle={[
@@ -1043,7 +1053,10 @@ export default function VanMapScreen() {
         location={null}
         onClose={() => setAddLocationVisible(false)}
         onSave={handleCreateLocation}
+        onReceive={LOANS_SUPPORTED ? () => openLoanSheet({ kind: "receive" }) : undefined}
       />
+
+      <LoanSheets />
 
       <ExpirationSheet
         open={startupOverviewVisible}

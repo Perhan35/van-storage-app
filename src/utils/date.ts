@@ -26,6 +26,17 @@ export function parseIsoDate(iso: string): Date {
   return new Date(y, m - 1, d);
 }
 
+// Stays in the month it lands on: August 31 plus 6 months is the last day of
+// February, not March 3.
+export function addMonths(date: Date, months: number): Date {
+  const lastDay = new Date(date.getFullYear(), date.getMonth() + months + 1, 0);
+  return new Date(
+    lastDay.getFullYear(),
+    lastDay.getMonth(),
+    Math.min(date.getDate(), lastDay.getDate())
+  );
+}
+
 export function toIsoDate(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }

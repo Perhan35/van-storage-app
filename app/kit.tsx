@@ -5,7 +5,7 @@ import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "
 import { AnimatedFAB, Button, Divider, Icon, List, SegmentedButtons, Text } from "react-native-paper";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
-import { useAppStore } from "../src/store/useAppStore";
+import { borrowedLoanOf, useAppStore } from "../src/store/useAppStore";
 import { getKitData, KitData, KitItem } from "../src/db/repository";
 import { KitSeason, WantedItem } from "../src/db/database";
 import { useAppTheme } from "../src/theme/useAppTheme";
@@ -43,8 +43,12 @@ export default function KitScreen() {
   const locations = useAppStore((s) => s.locations);
   // Frozen at mount, like search and the out-of-van screen: opened from a
   // location, the kit covers that location only; opened from the
-  // all-locations overview, it covers every location.
-  const [isGlobalView] = useState(() => useAppStore.getState().overviewMode);
+  // all-locations overview, it covers every location. A borrowed location has
+  // no part in the kit, so opening it from there covers the others.
+  const [isGlobalView] = useState(() => {
+    const { overviewMode, loans, activeLocationId } = useAppStore.getState();
+    return overviewMode || !!borrowedLoanOf(loans, activeLocationId);
+  });
   const [scopeLocationId] = useState(() => useAppStore.getState().activeLocationId);
   const setItemsOutOfVan = useAppStore((s) => s.setItemsOutOfVan);
   const addWantedItem = useAppStore((s) => s.addWantedItem);

@@ -33,6 +33,17 @@ import type { SQLiteDatabase } from "expo-sqlite";
 
 export const DEFAULT_FILL_OPACITY = 0.4;
 
+// The locations borrowed from another phone: in the lists and the search like
+// any other, but left out of backups and of the season kit, which are about
+// the user's own things.
+const BORROWED = "SELECT location_id FROM loans WHERE role = 'borrowed'";
+const NOT_BORROWED_LOCATION = `id NOT IN (${BORROWED})`;
+const NOT_BORROWED_ZONE = `(location_id IS NULL OR location_id NOT IN (${BORROWED}))`;
+const NOT_BORROWED_ITEM = `zone_id NOT IN (SELECT id FROM zones WHERE location_id IN (${BORROWED}))`;
+
+// Starts the id of every borrowed location. The rest is the id of its loan.
+export const BORROWED_LOCATION_PREFIX = "loan-";
+
 // Set once the app has offered to create the first tags (see checkTagSetup).
 export const TAG_SETUP_SEEN_KEY = "tagSetupSeen";
 
@@ -162,7 +173,7 @@ function subtreeCte(seedCount: number): string {
 // checked is checked, one with anything unchecked inside is not. An item left
 // with nothing inside keeps its own state. Takes the `db` it is handed — never
 // call withDb from here (see the INVARIANT on withDb).
-async function syncAncestorsChecked(db: SQLiteDatabase, parentId: string | null): Promise<void> {
+export async function syncAncestorsChecked(db: SQLiteDatabase, parentId: string | null): Promise<void> {
   const seen = new Set<string>();
   let currentId = parentId;
   while (currentId && !seen.has(currentId)) {
@@ -522,11 +533,12 @@ export function setItemChecked(itemId: string, checked: boolean): Promise<void> 
   });
 }
 
-export function clearItemExpiration(itemId: string): Promise<void> {
+// `date` is "YYYY-MM-DD", null to leave the item without one.
+export function setItemExpiration(itemId: string, date: string | null): Promise<void> {
   return withDb(async (db) => {
     await db.runAsync(
-      "UPDATE items SET expiration_date = NULL, updated_at = datetime('now') WHERE id = ?",
-      [itemId]
+      "UPDATE items SET expiration_date = ?, updated_at = datetime('now') WHERE id = ?",
+      [date, itemId]
     );
   });
 }
@@ -594,7 +606,7 @@ export function listSeasonalItems(): Promise<SeasonalItem[]> {
        FROM items i
        JOIN zones z ON i.zone_id = z.id
        JOIN locations l ON z.location_id = l.id
-       WHERE i.season != 'none'
+       WHERE i.season != 'none' AND l.${NOT_BORROWED_LOCATION}
        ORDER BY i.name COLLATE NOCASE`
     )
   );
@@ -616,6 +628,7 @@ export function getKitData(): Promise<KitData> {
        FROM items i
        JOIN zones z ON i.zone_id = z.id
        JOIN locations l ON z.location_id = l.id
+       WHERE l.${NOT_BORROWED_LOCATION}
        ORDER BY i.name COLLATE NOCASE`
     );
     const wanted = await db.getAllAsync<WantedItem>(
@@ -966,7 +979,7 @@ async function tagIdsOf(db: SQLiteDatabase, itemId: string): Promise<string[]> {
 
 // Adds to the tags the item already has. One deleted in the meantime is
 // skipped: the foreign key would fail the whole save for it.
-async function linkTags(db: SQLiteDatabase, itemId: string, tagIds: string[]): Promise<void> {
+export async function linkTags(db: SQLiteDatabase, itemId: string, tagIds: string[]): Promise<void> {
   for (const tagId of tagIds) {
     await db.runAsync(
       "INSERT OR IGNORE INTO item_tags (item_id, tag_id) SELECT ?, id FROM tags WHERE id = ?",
@@ -999,7 +1012,7 @@ export function insertTags(newTags: (TagInput & { id: string })[]): Promise<void
   });
 }
 
-async function insertTagRows(
+export async function insertTagRows(
   db: SQLiteDatabase,
   newTags: (TagInput & { id: string })[]
 ): Promise<void> {
@@ -1323,16 +1336,17 @@ export function getDataFingerprint(): Promise<DataFingerprint> {
       tags_at: string;
     }>(
       `SELECT
-         (SELECT COUNT(*) FROM locations) AS location_count,
-         (SELECT COUNT(*) FROM zones) AS zone_count,
-         (SELECT COUNT(*) FROM items) AS item_count,
+         (SELECT COUNT(*) FROM locations WHERE ${NOT_BORROWED_LOCATION}) AS location_count,
+         (SELECT COUNT(*) FROM zones WHERE ${NOT_BORROWED_ZONE}) AS zone_count,
+         (SELECT COUNT(*) FROM items WHERE ${NOT_BORROWED_ITEM}) AS item_count,
          (SELECT COUNT(*) FROM wanted_items) AS wanted_count,
-         (SELECT COALESCE(MAX(updated_at), '') FROM locations) AS locations_at,
-         (SELECT COALESCE(MAX(updated_at), '') FROM zones) AS zones_at,
-         (SELECT COALESCE(MAX(updated_at), '') FROM items) AS items_at,
+         (SELECT COALESCE(MAX(updated_at), '') FROM locations WHERE ${NOT_BORROWED_LOCATION}) AS locations_at,
+         (SELECT COALESCE(MAX(updated_at), '') FROM zones WHERE ${NOT_BORROWED_ZONE}) AS zones_at,
+         (SELECT COALESCE(MAX(updated_at), '') FROM items WHERE ${NOT_BORROWED_ITEM}) AS items_at,
          (SELECT COALESCE(MAX(updated_at), '') FROM wanted_items) AS wanted_at,
          (SELECT COUNT(*) FROM tags) AS tag_count,
-         (SELECT COUNT(*) FROM item_tags) AS item_tag_count,
+         (SELECT COUNT(*) FROM item_tags
+           WHERE item_id IN (SELECT id FROM items WHERE ${NOT_BORROWED_ITEM})) AS item_tag_count,
          (SELECT COALESCE(MAX(updated_at), '') FROM tags) AS tags_at`
     );
     if (!row) return { fingerprint: "", itemCount: 0 };
@@ -1372,21 +1386,67 @@ export type ExportedData = {
   preferences: unknown[];
 };
 
+// Importing empties most tables. This reads, before that, what it would take
+// away from the loans, and returns the way to put it back: the tags of borrowed
+// items, and the loans of the user's own locations that are in the backup too.
+// Takes the `db` of the caller's transaction, like the tag helpers.
+async function holdLoans(db: SQLiteDatabase): Promise<() => Promise<void>> {
+  const lent = await db.getAllAsync<Record<string, string | null>>(
+    "SELECT * FROM loans WHERE role = 'lent'"
+  );
+  const tags = await db.getAllAsync<Tag & { item_id: string }>(
+    `SELECT t.*, it.item_id FROM item_tags it
+     JOIN tags t ON t.id = it.tag_id
+     JOIN items i ON i.id = it.item_id
+     WHERE NOT (i.${NOT_BORROWED_ITEM})`
+  );
+  return async () => {
+    for (const loan of lent) {
+      const columns = Object.keys(loan);
+      await db.runAsync(
+        `INSERT INTO loans (${columns.join(", ")})
+         SELECT ${columns.map(() => "?").join(", ")} WHERE EXISTS (SELECT 1 FROM locations WHERE id = ?)`,
+        [...Object.values(loan), loan.location_id]
+      );
+    }
+    for (const tag of tags) {
+      // The backup may have the same tag under another id.
+      await insertTagRows(db, [tag]);
+      await db.runAsync(
+        "INSERT OR IGNORE INTO item_tags (item_id, tag_id) SELECT ?, id FROM tags WHERE name_key = ?",
+        [tag.item_id, tag.name_key]
+      );
+    }
+  };
+}
+
 // What only makes sense on this device, left out of backups: which location is
 // open, whether the tags were already offered, and the names to put back.
+const LAST_ZONE_OF_LOAN = `lastItemZone:${BORROWED_LOCATION_PREFIX}`;
 const DEVICE_PREFERENCES = ["activeLocationId", TAG_SETUP_SEEN_KEY, RENAME_UNDO_KEY];
 
 export function exportAllData(appVersion: string): Promise<ExportedData> {
   return withDb(async (db) => {
-    const locations = await db.getAllAsync("SELECT * FROM locations ORDER BY sort_order");
-    const zones = await db.getAllAsync("SELECT * FROM zones ORDER BY sort_order");
-    const items = await db.getAllAsync("SELECT * FROM items ORDER BY name");
+    const locations = await db.getAllAsync(
+      `SELECT * FROM locations WHERE ${NOT_BORROWED_LOCATION} ORDER BY sort_order`
+    );
+    const zones = await db.getAllAsync(
+      `SELECT * FROM zones WHERE ${NOT_BORROWED_ZONE} ORDER BY sort_order`
+    );
+    const items = await db.getAllAsync(
+      `SELECT * FROM items WHERE ${NOT_BORROWED_ITEM} ORDER BY name`
+    );
     const wantedItems = await db.getAllAsync("SELECT * FROM wanted_items ORDER BY name");
     const tags = await db.getAllAsync("SELECT * FROM tags ORDER BY sort_order");
-    const itemTags = await db.getAllAsync("SELECT item_id, tag_id FROM item_tags");
+    const itemTags = await db.getAllAsync(
+      `SELECT item_id, tag_id FROM item_tags
+       WHERE item_id IN (SELECT id FROM items WHERE ${NOT_BORROWED_ITEM})`
+    );
     const preferences = (
       await db.getAllAsync<{ key: string; value: string }>("SELECT * FROM preferences")
-    ).filter((p) => !DEVICE_PREFERENCES.includes(p.key));
+    ).filter(
+      (p) => !DEVICE_PREFERENCES.includes(p.key) && !p.key.startsWith(LAST_ZONE_OF_LOAN)
+    );
     return {
       appVersion,
       exportedAt: new Date().toISOString(),
@@ -1412,14 +1472,16 @@ export function importAllData(
 ): Promise<void> {
   return withDb(async (db) => {
     await db.withTransactionAsync(async () => {
+      const putLoansBack = await holdLoans(db);
       // An older backup has no wanted list: importing it leaves an empty one,
       // the same "replace everything" rule as every other table.
       await db.runAsync("DELETE FROM wanted_items");
       // Same for tags; their links go with them.
       await db.runAsync("DELETE FROM tags");
-      await db.runAsync("DELETE FROM items");
-      await db.runAsync("DELETE FROM zones");
-      await db.runAsync("DELETE FROM locations");
+      // A backup is about the user's own locations: borrowed ones stay.
+      await db.runAsync(`DELETE FROM items WHERE ${NOT_BORROWED_ITEM}`);
+      await db.runAsync(`DELETE FROM zones WHERE ${NOT_BORROWED_ZONE}`);
+      await db.runAsync(`DELETE FROM locations WHERE ${NOT_BORROWED_LOCATION}`);
       // Preferences whose value equals the app's default are never written to
       // the DB (see reloadShowMenuHeader etc.), so a backup made without ever
       // touching a setting simply omits that key. Without clearing first,
@@ -1555,6 +1617,8 @@ export function importAllData(
           [pref.key as string, pref.value as string]
         );
       }
+
+      await putLoansBack();
     });
   });
 }

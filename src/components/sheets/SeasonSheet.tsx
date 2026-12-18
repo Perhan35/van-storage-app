@@ -7,7 +7,8 @@ import { listSeasonalItems, SeasonalItem } from "../../db/repository";
 import { SeasonMode, useAppStore } from "../../store/useAppStore";
 import { useAppTheme } from "../../theme/useAppTheme";
 import { splitSeasonChangeover } from "../../utils/season";
-import { seasonIconColor, seasonIconName } from "../seasonIcon";
+import { seasonIconName } from "../seasonIcon";
+import { SeasonBadge } from "../SeasonBadge";
 import { AppSheet, AppSheetHandle } from "./base/AppSheet";
 import { Card, ListRow, Muted, SectionTitle } from "./base/SheetUI";
 
@@ -93,7 +94,7 @@ export function SeasonSheet({ open, season, onClose }: Props) {
                 key={item.id}
                 title={item.name}
                 subtitle={`${item.location_name}, ${item.zone_name}`}
-                left={icon && <Icon source={icon} size={22} color={seasonIconColor(item.season)} />}
+                left={icon && <SeasonBadge season={item.season} size={24} />}
                 action={{
                   icon: takeOut ? "export" : item.location_icon,
                   label: t(takeOut ? "zone.take_out" : "zone.put_back"),

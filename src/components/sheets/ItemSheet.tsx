@@ -22,6 +22,7 @@ import { Stepper } from "../Stepper";
 import { TagActionChip, TagChip } from "../TagChip";
 import { TagDisc } from "../TagDisc";
 import { AppSheet, AppSheetHandle } from "./base/AppSheet";
+import { CalendarCard } from "./base/CalendarCard";
 import {
   Card,
   Chip,
@@ -94,7 +95,7 @@ export function ItemSheet({
   onDelete,
 }: Props) {
   const { t, i18n } = useTranslation();
-  const { palette, isDark } = useAppTheme();
+  const { palette } = useAppTheme();
   const remindersEnabled = useAppStore((s) => s.remindersEnabled);
   const tags = useAppStore((s) => s.tags);
   const itemTags = useAppStore((s) => s.itemTags);
@@ -515,39 +516,11 @@ export function ItemSheet({
 
   const datePage = (
     <>
-      <Card style={styles.calendar}>
-        {Platform.OS === "web" ? (
-          // The date picker has no web version: the browser's own does the job.
-          React.createElement("input", {
-            type: "date",
-            value: view.pickedDate,
-            "aria-label": t("zone.expiration_date"),
-            onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
-              setView({ pickedDate: e.target.value }),
-            style: {
-              fontFamily: "system-ui, sans-serif",
-              fontSize: 18,
-              height: 52,
-              width: "100%",
-              boxSizing: "border-box",
-              border: "none",
-              background: "transparent",
-              color: palette.onSurface,
-              colorScheme: isDark ? "dark" : "light",
-            },
-          })
-        ) : (
-          <DateTimePicker
-            value={parseIsoDate(view.pickedDate || toIsoDate(new Date()))}
-            mode="date"
-            display="inline"
-            locale={i18n.language}
-            themeVariant={isDark ? "dark" : "light"}
-            accentColor={palette.kitAction}
-            onValueChange={(_event, date) => setView({ pickedDate: toIsoDate(date) })}
-          />
-        )}
-      </Card>
+      <CalendarCard
+        value={view.pickedDate}
+        label={t("zone.expiration_date")}
+        onChange={(pickedDate) => setView({ pickedDate })}
+      />
       {draft.expirationDate !== null && clearDate}
     </>
   );
@@ -632,5 +605,4 @@ const styles = StyleSheet.create({
   customReminder: { flexDirection: "row", alignItems: "center", gap: 4 },
   customText: { flex: 1, fontSize: 16, fontWeight: "600" },
   reminderInfo: { fontSize: 14, lineHeight: 19 },
-  calendar: { paddingHorizontal: 10, paddingVertical: 4 },
 });

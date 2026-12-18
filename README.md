@@ -24,6 +24,7 @@ The app was built specifically for a **Citroën Jumpy / T&T Vans Aventourer** co
 - **Search** — full-text search across item names and notes, with the same swipe actions as the zone view
 - **Local-first storage** — everything lives in a local SQLite database on the device, no account, no cloud, no network required
 - **Backup / restore** — export and import the full inventory as JSON, for transferring between devices or keeping snapshots
+- **Lending a location** — lend any location to someone nearby: pick the zones, check that both phones show the same code, and their phone gets a copy over Bluetooth, with no internet. They can change its items, not its plan. When it comes back you accept or refuse each change, one card at a time, and their copy is erased (iPhone and Android, not on the web; see [docs/TODO/LOCATION_LENDING.md](docs/TODO/LOCATION_LENDING.md))
 - **Light / dark / auto theme** — follows the device theme by default, overridable from Settings
 - **English UI** — the UI is by default in English, available in French according to the phone's settings
 - **Hidden trivia game** 🥚 — double-tap the version number at the bottom of Settings to launch a quiz mode that tests you on where your own items live, what season they belong to, and how many items are in each zone
@@ -86,13 +87,16 @@ my-inventory-app/
 │   │   │   ├── ExpirationSheet.tsx       # Expired / expiring-soon / up-to-date item list
 │   │   │   ├── BackupReminderSheet.tsx   # "Time to back up"
 │   │   │   └── base/                     # AppSheet (frame, unsaved changes), questions, undo message, form rows
+│   │   ├── loans/                        # Lending a location: lend, receive, give back, review the changes
 │   │   └── game/                         # Trivia game UI (HUD, question banner, answers, feedback)
 │   ├── db/
 │   │   ├── database.ts                   # SQLite open + types
 │   │   ├── schema.ts                     # Migrations (zones, items, preferences)
 │   │   ├── repository.ts                 # Queries (listing, search, export/import)
+│   │   ├── loans.ts                      # Locations lent and borrowed, and merging what comes back
 │   │   ├── preferences.ts                # Key/value app preferences (theme, season, reminders)
 │   │   └── seed.ts                       # Default zones for first launch
+│   ├── loan/                             # What two phones say to each other: Bluetooth, encryption, payload, diff
 │   ├── notifications/
 │   │   └── reminders.ts                  # Schedules/cancels local expiration-reminder notifications
 │   ├── game/
@@ -123,6 +127,7 @@ Four tables, defined in [src/db/schema.ts](src/db/schema.ts):
 - **zones** — `id`, `name`, `color`, `geometry` (JSON: `{type, x, y, w, h}` in SVG coordinates), `sort_order`, `fill_opacity`, `checklist` (0/1), `shop_unchecked` (0/1: unchecked items go to the shopping list), timestamps
 - **items** — `id`, `name`, `zone_id` (FK, cascade delete), `notes`, `out_of_van` (0/1), `season` (`summer` / `winter` / `none`), `checked` (0/1), `expiration_date`, `reminder_days`, `quantity`, `min_quantity` (null = not tracked), `to_buy` (0/1), timestamps
 - **wanted_items** — `id`, `name`, `season` (`summer` / `winter`), `notes`, timestamps — things still needed for a season kit; no zone until "Got it" turns one into an item
+- **loans** — `id`, `role` (`lent` / `borrowed`), `location_id` (FK, cascade delete), `person`, the key agreed when lending, what was sent, and on the owner's phone what came back and the decisions made so far
 - **preferences** — simple `key`/`value` store for app-level settings (theme mode, season mode, reminders enabled, etc.)
 
 All data is stored in a single SQLite file managed by `expo-sqlite`. There is no remote backend.

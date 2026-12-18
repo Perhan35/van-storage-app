@@ -14,7 +14,8 @@ import { Text, IconButton, List, Icon } from "react-native-paper";
 import { useTranslation } from "react-i18next";
 import { useAppTheme } from "../theme/useAppTheme";
 import { Item, Tag } from "../db/database";
-import { seasonIconName, seasonIconColor } from "./seasonIcon";
+import { seasonIconName } from "./seasonIcon";
+import { SeasonBadge } from "./SeasonBadge";
 import { expirationIconName, expirationIconColor } from "./expirationIcon";
 import { getExpirationStatus } from "../utils/expiration";
 import { formatExpiration } from "../utils/date";
@@ -170,7 +171,7 @@ function ItemRowInner({
   // date doesn't need a persistent icon on the row.
   const expirationStatus = rawExpirationStatus === "ok" ? null : rawExpirationStatus;
   // Most urgent first: expiring/expired is on top so it stands out.
-  const statusIcons: { icon: string; color: string }[] = [];
+  const statusIcons: { icon: string; color: string; season?: Season }[] = [];
   if (expirationStatus) {
     statusIcons.push({
       icon: expirationIconName(expirationStatus),
@@ -181,7 +182,8 @@ function ItemRowInner({
   if (seasonIcon) {
     statusIcons.push({
       icon: seasonIcon,
-      color: seasonIconColor(item.season) ?? palette.onSurfaceVariant,
+      color: palette.onSurfaceVariant,
+      season: item.season,
     });
   }
   const hasIcons = statusIcons.length > 0;
@@ -307,16 +309,25 @@ function ItemRowInner({
                     {!!zoneChecklist && !selecting && (
                       <AnimatedCheckbox checked={!!item.checked} onPress={() => onToggleChecked(item)} />
                     )}
-                    {statusIcons.length === 1 && (
-                      <List.Icon icon={statusIcons[0].icon} color={statusIcons[0].color} />
-                    )}
+                    {statusIcons.length === 1 &&
+                      (statusIcons[0].season ? (
+                        <View style={styles.singleBadge}>
+                          <SeasonBadge season={statusIcons[0].season} size={24} />
+                        </View>
+                      ) : (
+                        <List.Icon icon={statusIcons[0].icon} color={statusIcons[0].color} />
+                      ))}
                     {/* Two or more (out, season, expiring) go one under the
                         other, so the title keeps the width. */}
                     {statusIcons.length > 1 && (
                       <View style={styles.iconColumn}>
-                        {statusIcons.map((s) => (
-                          <Icon key={s.icon} source={s.icon} size={22} color={s.color} />
-                        ))}
+                        {statusIcons.map((s) =>
+                          s.season ? (
+                            <SeasonBadge key={s.icon} season={s.season} size={22} />
+                          ) : (
+                            <Icon key={s.icon} source={s.icon} size={22} color={s.color} />
+                          ),
+                        )}
                       </View>
                     )}
                   </View>
@@ -420,6 +431,7 @@ const styles = StyleSheet.create({
   itemLeftTight: { marginLeft: 10 },
   contentTight: { paddingLeft: 10 },
   // Same width as a single List.Icon, so titles stay aligned.
+  singleBadge: { width: 24, height: 24, alignItems: "center", justifyContent: "center" },
   iconColumn: { width: 24, alignItems: "center", gap: 2 },
   // Paper's MD3 List.Item reserves 24px on the right, and IconButton adds its
   // own 6px margin — together they pushed the ⋮ well inside the row. Trim both

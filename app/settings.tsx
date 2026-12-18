@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { View, StyleSheet, Alert, ScrollView, Platform, ActionSheetIOS } from "react-native";
-import type { ViewInstance } from "react-native";
+import type { ScrollViewInstance, ViewInstance } from "react-native";
 import { Text, Button, Divider, Icon, SegmentedButtons, Switch } from "react-native-paper";
 import { useFocusEffect, useRouter } from "expo-router";
 import Constants from "expo-constants";
@@ -34,6 +34,9 @@ import { useTranslation } from "react-i18next";
 import { APP_LANGUAGES, LANGUAGE_LABELS, LanguagePreference } from "../src/i18n";
 import { useAppTheme } from "../src/theme/useAppTheme";
 import { HeaderIconsPreview, MenuHeaderPreview, ZoneColorPreview } from "../src/components/AppearancePreviews";
+import { LOANS_SUPPORTED } from "../src/loan/transport";
+import { useAndroidKeyboardOverlap } from "../src/hooks/useAndroidKeyboardOverlap";
+import { FirstNameCard } from "../src/components/FirstNameCard";
 import { SettingsShortcutCard } from "../src/components/SettingsShortcutCard";
 import { expirationIconColor, expirationIconName } from "../src/components/expirationIcon";
 import { ContextMenu } from "../src/components/ContextMenu";
@@ -89,6 +92,26 @@ export default function SettingsScreen() {
   const { palette, mode } = useAppTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  // The first name is the only field here, far enough down for the keyboard to
+  // cover it. iOS scrolls by itself; on Android it is brought up by hand.
+  const screenRef = useRef<ViewInstance>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const scrollY = useRef(0);
+  const firstNameRef = useRef<ViewInstance>(null);
+  const keyboardOverlap = useAndroidKeyboardOverlap(screenRef);
+  useEffect(() => {
+    if (keyboardOverlap === 0) return;
+    // Once the room added under the list is there to scroll into.
+    const frame = requestAnimationFrame(() =>
+      screenRef.current?.measureInWindow((_x, top, _w, height) =>
+        firstNameRef.current?.measureInWindow((_cx, y, _cw, h) => {
+          const hidden = y + h + 24 - (top + height - keyboardOverlap);
+          if (hidden > 0) scrollRef.current?.scrollTo({ y: scrollY.current + hidden });
+        })
+      )
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [keyboardOverlap]);
   const lastVersionTapRef = useRef(0);
   const [gameUnlocking, setGameUnlocking] = useState(false);
   const reducedMotion = useReducedMotion();
@@ -100,6 +123,12 @@ export default function SettingsScreen() {
     transform: [{ scale: versionScale.value }, { rotate: `${versionRotate.value}deg` }],
   }));
   const loadZones = useAppStore((s) => s.loadZones);
+  const reloadLoans = useAppStore((s) => s.reloadLoans);
+  const firstName = useAppStore((s) => s.firstName);
+  const setFirstName = useAppStore((s) => s.setFirstName);
+  const loanReminders = useAppStore((s) => s.loanReminders);
+  const setLoanReminders = useAppStore((s) => s.setLoanReminders);
+  const reloadLoanSettings = useAppStore((s) => s.reloadLoanSettings);
   const reloadLocations = useAppStore((s) => s.reloadLocations);
   const tagCount = useAppStore((s) => s.tags.length);
   const reloadTags = useAppStore((s) => s.reloadTags);
@@ -368,6 +397,8 @@ export default function SettingsScreen() {
     await step(async () => {
       remindersDisabled = await reconcileRemindersPermission();
     });
+    await step(reloadLoanSettings);
+    await step(reloadLoans);
     await step(syncRemindersIfEnabled);
     await step(reloadBackupSettings);
     await step(reloadRecentSearches);
@@ -671,10 +702,17 @@ export default function SettingsScreen() {
   };
 
   return (
-    <View style={styles.container}>
+    <View ref={screenRef} style={styles.container}>
       <ScrollView
+        ref={scrollRef}
         style={[styles.container, { backgroundColor: palette.surface }]}
-        contentContainerStyle={{ paddingBottom: insets.bottom + 20 }}
+        contentContainerStyle={{ paddingBottom: insets.bottom + 20 + keyboardOverlap }}
+        automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled"
+        scrollEventThrottle={16}
+        onScroll={(e) => {
+          scrollY.current = e.nativeEvent.contentOffset.y;
+        }}
       >
         <View style={styles.section}>
           <Text variant="titleMedium" style={styles.sectionTitle}>
@@ -909,6 +947,40 @@ export default function SettingsScreen() {
             onPress={() => setOverviewVisible(true)}
           />
         </View>
+        {LOANS_SUPPORTED && (
+          <>
+            <Divider />
+            <View style={styles.section}>
+              <Text variant="titleMedium" style={styles.sectionTitle}>
+                {t("loan.settings_title")}
+              </Text>
+              <Text
+                variant="bodySmall"
+                style={[styles.description, { color: palette.onSurfaceVariant }]}
+              >
+                {t("loan.settings_desc")}
+              </Text>
+              <View ref={firstNameRef} collapsable={false}>
+                <FirstNameCard value={firstName} onChange={setFirstName} />
+              </View>
+              <Text
+                variant="bodySmall"
+                style={[styles.firstNameHint, { color: palette.onSurfaceVariant }]}
+              >
+                {t("loan.first_name_hint")}
+              </Text>
+              <View style={[styles.switchRow, styles.switchRowSpaced]}>
+                <Text variant="bodyMedium" style={styles.switchLabel}>
+                  {t("loan.reminders")}
+                </Text>
+                <Switch value={loanReminders} onValueChange={setLoanReminders} />
+              </View>
+              <Text variant="bodySmall" style={{ color: palette.onSurfaceVariant }}>
+                {t("loan.reminders_hint")}
+              </Text>
+            </View>
+          </>
+        )}
         <Divider />
         <View style={styles.section}>
           <Text variant="titleMedium" style={styles.sectionTitle}>
@@ -1061,6 +1133,7 @@ const styles = StyleSheet.create({
   headerIconRow: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 8 },
   headerIconName: { flex: 1 },
   seasonCard: { marginTop: 16 },
+  firstNameHint: { marginTop: 6 },
   switchRowSpaced: {
     marginTop: 16,
   },

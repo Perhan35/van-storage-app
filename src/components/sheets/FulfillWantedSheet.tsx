@@ -2,7 +2,7 @@ import React, { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { WantedItem } from "../../db/database";
 import { useDraft } from "../../hooks/useDraft";
-import { useAppStore } from "../../store/useAppStore";
+import { ownLocations, useAppStore } from "../../store/useAppStore";
 import { Stepper } from "../Stepper";
 import { AppSheet, AppSheetHandle } from "./base/AppSheet";
 import { Card, ControlRow, Headline, Muted, PickRow, SectionTitle, SwitchRow } from "./base/SheetUI";
@@ -29,9 +29,14 @@ export function FulfillWantedSheet({ item, locationId, onClose, onConfirm }: Pro
   const { t } = useTranslation();
   const sheet = useRef<AppSheetHandle>(null);
   const run = useSheetAction(sheet);
-  const allLocations = useAppStore((s) => s.locations);
+  // Never in a borrowed location: it goes back, and the thing with it.
+  const own = ownLocations({
+    locations: useAppStore((s) => s.locations),
+    loans: useAppStore((s) => s.loans),
+  });
   const zonesByLocation = useAppStore((s) => s.zonesByLocation);
-  const locations = locationId ? allLocations.filter((l) => l.id === locationId) : allLocations;
+  const scoped = own.filter((l) => l.id === locationId);
+  const locations = scoped.length > 0 ? scoped : own;
   const { draft, patch, dirty } = useDraft<{
     zoneId: string | null;
     atHome: boolean;

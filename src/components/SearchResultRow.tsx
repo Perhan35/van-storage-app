@@ -16,7 +16,7 @@ import { useTranslation } from "react-i18next";
 import { useAppTheme } from "../theme/useAppTheme";
 import { Tag } from "../db/database";
 import { SearchResultItem, parentPath } from "../db/repository";
-import { seasonIconName, seasonIconColor } from "./seasonIcon";
+import { SeasonBadge } from "./SeasonBadge";
 import { expirationIconColor } from "./expirationIcon";
 import { getExpirationStatus } from "../utils/expiration";
 import { formatExpiration } from "../utils/date";
@@ -197,7 +197,6 @@ function SearchResultRowInner({
             }}
             titleStyle={titleStyle}
             left={(props) => {
-              const seasonIcon = seasonIconName(item.season);
               return (
                 <View style={styles.itemIcons}>
                   <List.Icon
@@ -205,9 +204,7 @@ function SearchResultRowInner({
                     icon={item.out_of_van ? "export" : item.location_icon}
                     color={item.out_of_van ? palette.danger : undefined}
                   />
-                  {seasonIcon && (
-                    <List.Icon {...props} icon={seasonIcon} color={seasonIconColor(item.season)} />
-                  )}
+                  <SeasonBadge season={item.season} size={24} />
                 </View>
               );
             }}

@@ -15,6 +15,7 @@ import {
 } from "../db/database";
 import { getPreference, setLastItemZone, setPreference } from "../db/preferences";
 import * as repo from "../db/repository";
+import { applyDecisions, closeLentLoan, eraseBorrowedLoan, listLoans, Loan } from "../db/loans";
 import type { DeleteItemMode, NameChange, PurchaseUndo } from "../db/repository";
 import { cancelAllReminders, requestNotificationPermissions, syncReminders } from "../notifications/reminders";
 import { getTemplate, Outline } from "../db/templates";
@@ -215,6 +216,12 @@ type AppState = {
   // Replaced as a whole by reloadTags, so a list that didn't change between
   // two renders keeps its identity.
   itemTags: ItemTags;
+  // Locations lent to another phone or borrowed from one (see db/loans).
+  loans: Loan[];
+  // What the other person sees when lending. Empty until it is asked.
+  firstName: string;
+  // Expiration reminders for the locations of `loans`.
+  loanReminders: boolean;
   init: () => Promise<void>;
   // Restarts a startup that failed or never came back (see the action).
   retryInit: () => Promise<void>;
@@ -270,6 +277,15 @@ type AppState = {
   removeRecentSearch: (query: string) => Promise<void>;
   reloadRecentSearches: () => Promise<void>;
   syncRemindersIfEnabled: () => Promise<void>;
+  reloadLoans: () => Promise<void>;
+  // After a loan started, came back or ended: everything it may have changed.
+  refreshAfterLoan: () => Promise<void>;
+  // Ends a loan without an exchange: erases the borrowed copy, or stops
+  // waiting for the one that was lent.
+  endLoan: (loan: Loan) => Promise<void>;
+  setFirstName: (name: string) => Promise<void>;
+  setLoanReminders: (enabled: boolean) => Promise<void>;
+  reloadLoanSettings: () => Promise<void>;
   loadZones: () => Promise<void>;
   // parentId stores the new item inside that one (see utils/itemTree).
   addItem: (zoneId: string, input: ItemInput, parentId?: string | null) => Promise<void>;
@@ -281,6 +297,8 @@ type AppState = {
   updateItem: (itemId: string, input: ItemInput) => Promise<void>;
   setItemQuantity: (itemId: string, quantity: number) => Promise<void>;
   setItemToBuy: (itemId: string, toBuy: boolean) => Promise<void>;
+  // "YYYY-MM-DD", or null to remove the date.
+  setItemExpiration: (itemId: string, date: string | null) => Promise<void>;
   reloadShoppingCount: () => Promise<void>;
   // Both resolve to a function that takes the purchase back.
   purchaseItem: (
@@ -388,6 +406,21 @@ async function refreshAllZones(get: () => AppState): Promise<void> {
   await get().loadZones();
 }
 
+// The user's own locations, without those borrowed from another phone.
+export function ownLocations(state: Pick<AppState, "locations" | "loans">): Location[] {
+  const borrowed = new Set(
+    state.loans.filter((loan) => loan.role === "borrowed").map((loan) => loan.locationId)
+  );
+  return borrowed.size === 0
+    ? state.locations
+    : state.locations.filter((l) => !borrowed.has(l.id));
+}
+
+// Null for the user's own locations.
+export function borrowedLoanOf(loans: Loan[], locationId: string | null): Loan | null {
+  return loans.find((l) => l.role === "borrowed" && l.locationId === locationId) ?? null;
+}
+
 export const useAppStore = create<AppState>((set, get) => ({
   zones: [],
   highlightedZoneId: null,
@@ -400,6 +433,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   shoppingCount: 0,
   tags: [],
   itemTags: new Map(),
+  loans: [],
+  firstName: "",
+  loanReminders: true,
   themeMode: "auto",
   seasonMode: "summer",
   showMenuHeader: true,
@@ -455,6 +491,8 @@ export const useAppStore = create<AppState>((set, get) => ({
         await get().reloadLocations();
         await get().reloadZonesByLocation();
         await get().reloadTags();
+        await get().reloadLoanSettings();
+        await get().reloadLoans();
 
         // The backup reminder measures "how long has it been" from the last
         // export — an install that never exported has nothing to measure from,
@@ -600,12 +638,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   deleteLocation: async (locationId) => {
-    const { locations, activeLocationId } = get();
+    const { activeLocationId } = get();
     // Never delete the last remaining location — there must always be
-    // somewhere for zones/items to live.
-    if (locations.length <= 1) return;
+    // somewhere for zones/items to live. A borrowed one will go.
+    if (ownLocations(get()).length <= 1) return;
     await repo.deleteLocation(locationId);
     await get().reloadLocations();
+    await get().reloadLoans();
     set((s) => {
       if (!(locationId in s.zonesByLocation)) return {};
       const next = { ...s.zonesByLocation };
@@ -934,7 +973,71 @@ export const useAppStore = create<AppState>((set, get) => ({
   syncRemindersIfEnabled: async () => {
     if (!get().remindersEnabled) return;
     const items = await repo.listAllItems();
-    await syncReminders(items);
+    // Once it is back, a lent location is the owner's again, whatever is left
+    // to review.
+    const muted = new Set(
+      get().loanReminders
+        ? []
+        : get()
+            .loans.filter((loan) => !loan.returned)
+            .map((loan) => loan.locationId)
+    );
+    await syncReminders(items.filter((item) => !muted.has(item.location_id)));
+  },
+
+  reloadLoans: async () => {
+    let loans = await listLoans();
+    // Back, with nothing (left) to decide: what was decided applies, and the
+    // loan is over.
+    const finished = loans.filter((loan) => loan.returned && loan.toReview === 0);
+    if (finished.length > 0) {
+      for (const loan of finished) await applyDecisions(loan.id);
+      loans = await listLoans();
+      await get().reloadTags();
+      await refreshAllZones(get);
+    }
+    set({ loans });
+  },
+
+  refreshAfterLoan: async () => {
+    await get().reloadLoans();
+    await get().reloadLocations();
+    await get().reloadTags();
+    await get().reloadZonesByLocation();
+    const { locations, activeLocationId } = get();
+    if (!locations.some((l) => l.id === activeLocationId) && locations[0]) {
+      // The erased copy was the open location.
+      set({ overviewMode: true });
+      await get().setActiveLocation(locations[0].id, { keepOverviewMode: true });
+    } else {
+      await get().loadZones();
+    }
+    scheduleReminderSync(get);
+  },
+
+  endLoan: async (loan) => {
+    await (loan.role === "borrowed" ? eraseBorrowedLoan(loan.id) : closeLentLoan(loan.id));
+    await get().refreshAfterLoan();
+  },
+
+  setFirstName: async (name) => {
+    set({ firstName: name });
+    await setPreference("firstName", name.trim());
+  },
+
+  setLoanReminders: async (enabled) => {
+    set({ loanReminders: enabled });
+    await setPreference("loanReminders", enabled ? "on" : "off");
+    await get().syncRemindersIfEnabled();
+  },
+
+  // Mirrors reloadBackupSettings: reminders are on unless turned off.
+  reloadLoanSettings: async () => {
+    const [firstName, reminders] = await Promise.all([
+      getPreference("firstName"),
+      getPreference("loanReminders"),
+    ]);
+    set({ firstName: firstName ?? "", loanReminders: reminders !== "off" });
   },
 
   loadZones: async () => {
@@ -994,6 +1097,11 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setItemToBuy: async (itemId, toBuy) => {
     await repo.setItemToBuy(itemId, toBuy);
+  },
+
+  setItemExpiration: async (itemId, date) => {
+    await repo.setItemExpiration(itemId, date);
+    scheduleReminderSync(get);
   },
 
   reloadShoppingCount: async () => {
@@ -1221,6 +1329,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   toggleEditMode: () =>
     set((s) => {
       const turningOn = !s.editMode;
+      // The plan of a borrowed location belongs to its owner.
+      if (turningOn && borrowedLoanOf(s.loans, s.activeLocationId)) return {};
       return {
         editMode: turningOn,
         outlineEditMode: false,
@@ -1253,6 +1363,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   // controls are present and zones stay safe while the outline is reshaped.
   enterOutlineEditMode: () =>
     set((s) => {
+      if (borrowedLoanOf(s.loans, s.activeLocationId)) return {};
       const active = s.locations.find((l) => l.id === s.activeLocationId);
       return {
         editMode: true,

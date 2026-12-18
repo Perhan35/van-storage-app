@@ -11,12 +11,17 @@ import {
 import type { ViewInstance } from "react-native";
 import Svg, { Rect as SvgRect } from "react-native-svg";
 import { Text, IconButton, Icon } from "react-native-paper";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
-import { useAppStore } from "../store/useAppStore";
+import { ownLocations, useAppStore } from "../store/useAppStore";
+import type { Loan } from "../db/loans";
+import { LOANS_SUPPORTED } from "../loan/transport";
 import { LocationOutline } from "./LocationOutline";
 import { LocationFormValues, LocationSheet } from "./sheets/LocationSheet";
 import { askConfirm } from "./sheets/base/overlayStore";
-import { ContextMenu } from "./ContextMenu";
+import { ContextMenu, ContextMenuItem } from "./ContextMenu";
+import { BORROWED_ICON, LENT_ICON, LoanPill } from "./loans/LoanUI";
+import { openLoanSheet } from "./loans/loanSheetStore";
 import { useAppTheme } from "../theme/useAppTheme";
 import { Rect } from "./locationTransition";
 import { Location } from "../db/database";
@@ -34,11 +39,13 @@ type Props = {
 export function LocationsOverview({ onSelectLocation, onCreateNew }: Props) {
   const { t } = useTranslation();
   const { palette } = useAppTheme();
+  const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
   const tileSize = getTileSize(windowWidth);
   const tileDimensions = { width: tileSize, height: tileSize };
   const locations = useAppStore((s) => s.locations);
   const zonesByLocation = useAppStore((s) => s.zonesByLocation);
+  const loans = useAppStore((s) => s.loans);
   const renameLocation = useAppStore((s) => s.renameLocation);
   const deleteLocation = useAppStore((s) => s.deleteLocation);
   const setActiveLocation = useAppStore((s) => s.setActiveLocation);
@@ -101,11 +108,24 @@ export function LocationsOverview({ onSelectLocation, onCreateNew }: Props) {
     enterOutlineEditMode();
   };
 
+  const loanOf = (locationId: string) => loans.find((l) => l.locationId === locationId);
+
+  const openLoan = (loan: Loan) => {
+    setMenu(null);
+    openLoanSheet({ kind: "loan", loanId: loan.id });
+  };
+
   const confirmDelete = async (location: Location) => {
     setMenu(null);
+    const loan = loanOf(location.id);
     const confirmed = await askConfirm({
       title: t("zone.delete_alert", { name: location.name }),
-      message: t("location.delete_confirm_text"),
+      message: [
+        t("location.delete_confirm_text"),
+        loan && !loan.returned ? t("loan.delete_lent", { name: loan.person }) : "",
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
       confirmLabel: t("location.delete_btn"),
       cancelLabel: t("map.cancel"),
       danger: true,
@@ -113,10 +133,76 @@ export function LocationsOverview({ onSelectLocation, onCreateNew }: Props) {
     if (confirmed) await deleteLocation(location.id);
   };
 
+  const menuItems = (location: Location): ContextMenuItem[] => {
+    const loan = loanOf(location.id);
+    // Its plan and its name belong to the owner; giving it back or erasing it
+    // are in the loan's own sheet.
+    if (loan?.role === "borrowed") {
+      return [{ icon: BORROWED_ICON, label: t("loan.see"), onPress: () => openLoan(loan) }];
+    }
+    return [
+      {
+        icon: "pencil",
+        label: t("location.edit"),
+        onPress: () => setEditing(location),
+      },
+      {
+        icon: "vector-polygon",
+        label: t("location.edit_outline"),
+        onPress: () => handleEditOutline(location),
+      },
+      ...(loan
+        ? [{ icon: LENT_ICON, label: t("loan.see"), onPress: () => openLoan(loan) }]
+        : LOANS_SUPPORTED
+          ? [
+              {
+                icon: LENT_ICON,
+                label: t("loan.lend"),
+                // Nothing to send without a zone.
+                disabled: (zonesByLocation[location.id] ?? []).length === 0,
+                onPress: () => openLoanSheet({ kind: "lend", locationId: location.id }),
+              },
+            ]
+          : []),
+      {
+        icon: "delete",
+        label: t("location.delete"),
+        tone: "danger" as const,
+        dividerBefore: true,
+        // Never delete the last remaining location.
+        disabled: ownLocations({ locations, loans }).length <= 1,
+        onPress: () => confirmDelete(location),
+      },
+    ];
+  };
+
+  const renderPill = (locationId: string) => {
+    const loan = loanOf(locationId);
+    if (!loan) return null;
+    if (loan.returned) {
+      return (
+        <LoanPill
+          urgent
+          icon="undo-variant"
+          label={t("loan.to_review", { count: loan.toReview })}
+          onPress={() => openLoanSheet({ kind: "review", loanId: loan.id })}
+        />
+      );
+    }
+    const borrowed = loan.role === "borrowed";
+    return (
+      <LoanPill
+        icon={borrowed ? BORROWED_ICON : LENT_ICON}
+        label={t(borrowed ? "loan.lent_by" : "loan.lent_to", { name: loan.person })}
+        onPress={() => openLoan(loan)}
+      />
+    );
+  };
+
   return (
     <>
       <ScrollView
-        contentContainerStyle={styles.grid}
+        contentContainerStyle={[styles.grid, { paddingBottom: insets.bottom + GRID_PADDING }]}
         style={{ backgroundColor: palette.background }}
         refreshControl={
           <RefreshControl
@@ -178,6 +264,7 @@ export function LocationsOverview({ onSelectLocation, onCreateNew }: Props) {
                 {loc.name}
               </Text>
             </View>
+            {renderPill(loc.id)}
           </Pressable>
         ))}
         <Pressable
@@ -211,31 +298,7 @@ export function LocationsOverview({ onSelectLocation, onCreateNew }: Props) {
                 }
               : undefined
           }
-          items={
-            menu
-              ? [
-                  {
-                    icon: "pencil",
-                    label: t("location.edit"),
-                    onPress: () => setEditing(menu.location),
-                  },
-                  {
-                    icon: "vector-polygon",
-                    label: t("location.edit_outline"),
-                    onPress: () => handleEditOutline(menu.location),
-                  },
-                  {
-                    icon: "delete",
-                    label: t("location.delete"),
-                    tone: "danger",
-                    dividerBefore: true,
-                    // Never delete the last remaining location.
-                    disabled: locations.length <= 1,
-                    onPress: () => confirmDelete(menu.location),
-                  },
-                ]
-              : []
-          }
+          items={menu ? menuItems(menu.location) : []}
         />
       </ScrollView>
 

@@ -23,7 +23,7 @@ import {
   Divider,
   FAB,
 } from "react-native-paper";
-import { useAppStore } from "../../src/store/useAppStore";
+import { borrowedLoanOf, useAppStore } from "../../src/store/useAppStore";
 import { listItemsForZone } from "../../src/db/repository";
 import { Item } from "../../src/db/database";
 import { DEFAULT_LOCATION_ICON } from "../../src/db/templates";
@@ -114,6 +114,7 @@ export default function ZoneDetailScreen() {
   const activeLocationIcon = useAppStore(
     (s) => s.locations.find((l) => l.id === s.activeLocationId)?.icon ?? DEFAULT_LOCATION_ICON
   );
+  const isBorrowed = useAppStore((s) => !!borrowedLoanOf(s.loans, s.activeLocationId));
   const addItem = useAppStore((s) => s.addItem);
   const moveItem = useAppStore((s) => s.moveItem);
   const setItemParent = useAppStore((s) => s.setItemParent);
@@ -504,7 +505,7 @@ export default function ZoneDetailScreen() {
                 BACK_BUTTON_WIDTH -
                 (selecting
                   ? DONE_BUTTON_WIDTH
-                  : 2 * HEADER_ICON_WIDTH + (hasChecked ? RESET_ICON_WIDTH : 0)) -
+                  : (isBorrowed ? 0 : 2 * HEADER_ICON_WIDTH) + (hasChecked ? RESET_ICON_WIDTH : 0)) -
                 HEADER_TRAILING_INSET,
             },
           ]}
@@ -544,20 +545,25 @@ export default function ZoneDetailScreen() {
               onPress={handleResetChecklist}
             />
           )}
-          <IconButton
-            icon="call-split"
-            size={20}
-            iconColor={zoneHeaderTint}
-            accessibilityLabel={t("zone.split_zone")}
-            onPress={handleSplitZone}
-          />
-          <IconButton
-            icon="pencil"
-            size={20}
-            iconColor={zoneHeaderTint}
-            accessibilityLabel={t("zone.edit_zone")}
-            onPress={() => setZoneEditVisible(true)}
-          />
+          {/* The zones of a borrowed location are its owner's. */}
+          {!isBorrowed && (
+            <>
+              <IconButton
+                icon="call-split"
+                size={20}
+                iconColor={zoneHeaderTint}
+                accessibilityLabel={t("zone.split_zone")}
+                onPress={handleSplitZone}
+              />
+              <IconButton
+                icon="pencil"
+                size={20}
+                iconColor={zoneHeaderTint}
+                accessibilityLabel={t("zone.edit_zone")}
+                onPress={() => setZoneEditVisible(true)}
+              />
+            </>
+          )}
         </View>
       ),
     });
@@ -565,6 +571,7 @@ export default function ZoneDetailScreen() {
     zone,
     itemsCount,
     hasChecked,
+    isBorrowed,
     selecting,
     selectedCount,
     navigation,
@@ -825,7 +832,8 @@ export default function ZoneDetailScreen() {
         onScroll={handleListScroll}
         scrollEventThrottle={16}
         contentContainerStyle={[
-          styles.listContent,
+          // Clear of the add button and of the selection bar.
+          { paddingBottom: insets.bottom + 96 },
           showFilterBar && { paddingTop: filterBarHeight },
         ]}
         itemLayoutAnimation={LinearTransition.duration(300)}
@@ -1136,7 +1144,6 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
-  listContent: { paddingBottom: 120 },
   filterBar: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 1 },
   filterBarInner: { paddingTop: 8 },
   completedHeader: { paddingHorizontal: 16, paddingTop: 20, paddingBottom: 6 },

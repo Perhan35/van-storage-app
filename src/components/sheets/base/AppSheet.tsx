@@ -298,6 +298,7 @@ export function AppSheet({
   return (
     <TrueSheet
       ref={sheetRef as React.Ref<TrueSheet>}
+      style={styles.body}
       detents={DETENTS}
       dismissible={!dirty}
       draggable={draggable}
@@ -380,6 +381,10 @@ const styles = StyleSheet.create({
   },
   side: { minWidth: 96, alignItems: "flex-start" },
   title: { flex: 1, textAlign: "center", fontSize: 17, fontWeight: "600" },
+  // Without it, a list taller than the sheet keeps the sheet's full height below
+  // the header, and its end goes past the bottom of the screen by that much
+  // (seen on Android; the library only does this by itself on the web).
+  body: { flexShrink: 1, minHeight: 0 },
   content: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 16, gap: 14 },
   footer: {
     paddingHorizontal: 16,

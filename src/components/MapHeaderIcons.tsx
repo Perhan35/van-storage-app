@@ -21,7 +21,7 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
-import { PinnableHeaderIcon, useAppStore } from "../store/useAppStore";
+import { borrowedLoanOf, PinnableHeaderIcon, useAppStore } from "../store/useAppStore";
 import { useAppTheme } from "../theme/useAppTheme";
 import { HeaderBubble } from "./HeaderBubble";
 import { HeaderIcon } from "./HeaderIcon";
@@ -52,6 +52,7 @@ export function MapHeaderIcons() {
   const toggleEditMode = useAppStore((s) => s.toggleEditMode);
   const seasonMode = useAppStore((s) => s.seasonMode);
   const shoppingCount = useAppStore((s) => s.shoppingCount);
+  const borrowed = useAppStore((s) => !!borrowedLoanOf(s.loans, s.activeLocationId));
   const folded = useAppStore((s) => s.headerIconsFolded);
   const pinned = useAppStore((s) => s.pinnedHeaderIcons);
   const open = useAppStore((s) => s.headerIconsOpen);
@@ -76,8 +77,9 @@ export function MapHeaderIcons() {
     "search",
     ...(hasCart ? (["cart"] as const) : []),
     // Editing zones is meaningless in the all-locations overview (#4), and
-    // settings are reachable from there only.
-    overviewMode ? "settings" : "move",
+    // settings are reachable from there only. The plan of a borrowed location
+    // is its owner's: app/index.tsx counts one icon less there too.
+    ...(overviewMode ? (["settings"] as const) : borrowed ? [] : (["move"] as const)),
   ];
   const isPinned = (key: PinnableHeaderIcon) => pinned.includes(key);
 

@@ -4,7 +4,7 @@ import { useFocusEffect, useNavigation, useRouter } from "expo-router";
 import { Divider, Icon, IconButton, List, Text } from "react-native-paper";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
-import { useAppStore } from "../src/store/useAppStore";
+import { borrowedLoanOf, useAppStore } from "../src/store/useAppStore";
 import { getShoppingData, ShoppingData, ShoppingItem } from "../src/db/repository";
 import { WantedItem } from "../src/db/database";
 import { useAppTheme } from "../src/theme/useAppTheme";
@@ -31,6 +31,7 @@ export default function ShoppingScreen() {
   const { palette } = useAppTheme();
   const insets = useSafeAreaInsets();
   const locations = useAppStore((s) => s.locations);
+  const loans = useAppStore((s) => s.loans);
   const seasonMode = useAppStore((s) => s.seasonMode);
   const itemTags = useAppStore((s) => s.itemTags);
   // Frozen at mount, like the season kit: opened from a location, the list
@@ -87,6 +88,12 @@ export default function ShoppingScreen() {
     }));
   }, [data, itemTags]);
   const showLocationNames = scopeLocationId === null && locations.length > 1;
+
+  // "Van, prêté par Perhan": the lender's van isn't one of the user's own.
+  const blockName = (block: { id: string; name: string }) => {
+    const loan = borrowedLoanOf(loans, block.id);
+    return loan ? t("loan.place_lent_by", { place: block.name, name: loan.person }) : block.name;
+  };
 
   const run = async (fn: () => Promise<void>) => {
     try {
@@ -205,7 +212,7 @@ export default function ShoppingScreen() {
           <View key={block.id}>
             {sectionHeader(
               showLocationNames
-                ? t("shop.section_rebuy_named", { name: block.name, count: block.items.length })
+                ? t("shop.section_rebuy_named", { name: blockName(block), count: block.items.length })
                 : t("shop.section_rebuy", { count: block.items.length })
             )}
             {block.groups.map(({ tag, items }) => (

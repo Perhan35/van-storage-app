@@ -18,7 +18,8 @@ import { useTranslation } from "react-i18next";
 import { useAppTheme } from "../theme/useAppTheme";
 import { Tag } from "../db/database";
 import { OutOfVanItem, parentPath } from "../db/repository";
-import { seasonIconName, seasonIconColor } from "./seasonIcon";
+import { seasonIconName } from "./seasonIcon";
+import { SeasonBadge } from "./SeasonBadge";
 import { triggerHaptic } from "../utils/haptics";
 import { titleWithTags } from "./TagDisc";
 import { swipeableFeel, SWIPE_ACTION_WIDTH, DISABLE_RIGHTWARD_DRAG } from "./swipeConfig";
@@ -151,7 +152,7 @@ function OutOfVanRowInner({
               {seasonIcon && (
                 // Same size as the exit icon: a smaller one, centered under
                 // it, started further right and looked out of line.
-                <Icon source={seasonIcon} size={24} color={seasonIconColor(item.season)} />
+                <SeasonBadge season={item.season} size={24} />
               )}
             </View>
           )}

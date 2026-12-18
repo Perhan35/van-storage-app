@@ -306,12 +306,14 @@ export function StackedRow({ label, children }: { label?: string; children: Reac
   );
 }
 
-// One choice in a list, with a ✓ on the current one.
+// One choice in a list, with a ✓ on the current one. With `checkbox`, any number
+// of them can be ticked.
 export function PickRow({
   label,
   dot,
   icon,
   depth = 0,
+  checkbox = false,
   selected,
   onPress,
 }: {
@@ -321,13 +323,14 @@ export function PickRow({
   icon?: string;
   // Levels of indentation.
   depth?: number;
+  checkbox?: boolean;
   selected: boolean;
   onPress: () => void;
 }) {
   const { palette } = useAppTheme();
   return (
     <Pressable
-      accessibilityRole="radio"
+      accessibilityRole={checkbox ? "checkbox" : "radio"}
       accessibilityLabel={label}
       accessibilityState={{ checked: selected }}
       onPress={onPress}
@@ -341,7 +344,15 @@ export function PickRow({
       {!!dot && <ColorDot color={dot} size={18} />}
       {!!icon && <Icon source={icon} size={22} color={palette.sheetMuted} />}
       <Text style={[styles.value, styles.flex, { color: palette.onSurface }]}>{label}</Text>
-      {selected && <Icon source="check-bold" size={22} color={palette.kitAction} />}
+      {checkbox ? (
+        <Icon
+          source={selected ? "checkbox-marked" : "checkbox-blank-outline"}
+          size={26}
+          color={selected ? palette.kitAction : palette.sheetMuted}
+        />
+      ) : (
+        selected && <Icon source="check-bold" size={22} color={palette.kitAction} />
+      )}
     </Pressable>
   );
 }

@@ -1,0 +1,287 @@
+import { Platform } from "react-native";
+import { getRandomBytes } from "expo-crypto";
+import { strFromU8, strToU8 } from "fflate";
+import * as BLE from "munim-bluetooth";
+import { frame, Inbox, LoanError, LoanLink } from "./link";
+
+// The only file that knows Bluetooth. Phones can't do it on the web: see
+// transport.web.ts, which has the same exports.
+//
+// One phone waits: it is visible to the others, and answers. That is the one
+// receiving: the borrower when lending, the owner when it comes back. The other
+// one looks around, and connects.
+
+export const LOANS_SUPPORTED: boolean = true;
+
+export const randomBytes = (length: number): Uint8Array => getRandomBytes(length);
+
+const SERVICE = "8d0f6a10-3c5e-4b7a-9d21-5a6e0c7b1f01";
+// The waiting phone's answers. Written to once, to open a conversation.
+const ANSWERS = "8d0f6a11-3c5e-4b7a-9d21-5a6e0c7b1f01";
+const DATA = "8d0f6a12-3c5e-4b7a-9d21-5a6e0c7b1f01";
+// Who is waiting, for whom. Read without opening a conversation.
+const INFO = "8d0f6a13-3c5e-4b7a-9d21-5a6e0c7b1f01";
+
+const INFO_VERSION = 1;
+// Answers are a few dozen bytes: pieces this size go through whatever the two
+// phones have negotiated.
+const ANSWER_PIECE = 20;
+// Between two reports of progress.
+const DATA_BLOCK = 4096;
+const STEP_MS = 10000;
+const CONNECT_MS = 15000;
+
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+function within<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new LoanError("disconnected", "No answer")), ms);
+    promise.then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+}
+
+// Asks for the permission, and for Bluetooth to be on. Throws a LoanError that
+// says which one is missing.
+export async function prepare(): Promise<void> {
+  if (!(await BLE.requestBluetoothPermission(["scan", "connect", "advertise"]))) {
+    throw new LoanError("permission");
+  }
+  if (await BLE.isBluetoothEnabled()) return;
+  // Android offers to turn it on; iOS only says how it is.
+  if (Platform.OS === "android" && (await BLE.requestEnable().catch(() => false))) {
+    await wait(500);
+    return;
+  }
+  throw new LoanError("bluetooth");
+}
+
+// borrow: ready to receive a location, under this name.
+// return: ready to take back the loan with this tag.
+export type Waiting = { mode: "borrow"; name: string } | { mode: "return"; tag: string };
+
+function packInfo(waiting: Waiting): Uint8Array {
+  return strToU8(
+    JSON.stringify(
+      waiting.mode === "borrow"
+        ? { v: INFO_VERSION, n: waiting.name }
+        : { v: INFO_VERSION, t: waiting.tag }
+    )
+  );
+}
+
+function unpackInfo(bytes: Uint8Array): Waiting | null {
+  try {
+    const raw = JSON.parse(strFromU8(bytes)) as Record<string, unknown>;
+    if (raw.v !== INFO_VERSION) return null;
+    if (typeof raw.n === "string") return { mode: "borrow", name: raw.n.slice(0, 60) };
+    if (typeof raw.t === "string") return { mode: "return", tag: raw.t };
+  } catch {
+    // Something else that answers on the same service.
+  }
+  return null;
+}
+
+// --- The phone that waits ---
+
+// Visible until the function it returns is called. `onLink` is given each
+// conversation another phone opens; a new one ends the one before.
+export function waitVisibly(
+  waiting: Waiting,
+  onLink: (link: LoanLink) => void,
+  onError: (e: LoanError) => void
+): () => void {
+  let current: { central: string; inbox: Inbox } | null = null;
+  const drop = () => {
+    current?.inbox.fail(new LoanError("disconnected"));
+    current = null;
+  };
+
+  const openLink = (central: string) => {
+    drop();
+    const inbox = new Inbox();
+    current = { central, inbox };
+    onLink({
+      send: async (message) => {
+        const bytes = frame(message);
+        for (let i = 0; i < bytes.length; i += ANSWER_PIECE) {
+          await BLE.updateCharacteristicValueBytes(
+            SERVICE,
+            ANSWERS,
+            bytes.slice(i, i + ANSWER_PIECE),
+            true
+          );
+        }
+      },
+      receive: (timeoutMs) => inbox.next(timeoutMs),
+      close: () => {
+        inbox.fail(new LoanError("disconnected"));
+        if (current?.inbox === inbox) current = null;
+      },
+    });
+  };
+
+  const subscriptions = [
+    BLE.addEventListener("peripheralWriteRequest", (e) => {
+      if (same(e.characteristicUUID, ANSWERS)) openLink(e.centralId);
+      else if (same(e.characteristicUUID, DATA) && current?.central === e.centralId) {
+        current.inbox.push(BLE.hexToBytes(e.value));
+      }
+    }),
+    BLE.addEventListener("peripheralUnsubscribed", (e) => {
+      if (current?.central === e.centralId) drop();
+    }),
+    BLE.addEventListener("advertisingStartFailed", (e) =>
+      onError(new LoanError("failed", e.message ?? e.error ?? "Advertising failed"))
+    ),
+  ];
+
+  try {
+    BLE.setServices([
+      {
+        uuid: SERVICE,
+        characteristics: [
+          {
+            uuid: INFO,
+            properties: ["read"],
+            permissions: ["read"],
+            value: BLE.bytesToHex(packInfo(waiting)),
+          },
+          { uuid: ANSWERS, properties: ["write", "notify"], permissions: ["write"] },
+          { uuid: DATA, properties: ["write", "writeWithoutResponse"], permissions: ["write"] },
+        ],
+      },
+    ]);
+    // Never a localName: on Android it renames the phone's Bluetooth itself.
+    BLE.startAdvertising({ serviceUUIDs: [SERVICE] });
+  } catch (e) {
+    onError(new LoanError("failed", String(e)));
+  }
+
+  return () => {
+    subscriptions.forEach((off) => off());
+    drop();
+    BLE.stopAdvertising();
+  };
+}
+
+// --- The phone that looks around ---
+
+async function openDevice(id: string): Promise<void> {
+  await BLE.connect(id, { timeoutMs: CONNECT_MS });
+  if (Platform.OS === "android") {
+    // Larger pieces, sent faster. It works without, only slower.
+    await BLE.requestMTU(id, 517).catch(() => {});
+    await BLE.requestConnectionPriority(id, "high").catch(() => {});
+  }
+  await within(BLE.discoverServices(id), STEP_MS);
+}
+
+async function readInfo(id: string): Promise<Waiting | null> {
+  try {
+    await openDevice(id);
+    const bytes = await within(BLE.readCharacteristicBytes(id, SERVICE, INFO), STEP_MS);
+    return unpackInfo(new Uint8Array(bytes));
+  } finally {
+    BLE.disconnect(id);
+  }
+}
+
+// Reports each phone that waits, once it has said who it is. Stop before
+// connecting to one: the function it returns resolves when nothing is going on
+// any more.
+export function lookAround(
+  onFound: (id: string, waiting: Waiting) => void,
+  onError: (e: LoanError) => void
+): () => Promise<void> {
+  let stopped = false;
+  const seen = new Set<string>();
+  // One phone at a time.
+  let queue: Promise<void> = Promise.resolve();
+
+  const ask = async (id: string) => {
+    for (let attempt = 0; attempt < 3 && !stopped; attempt++) {
+      try {
+        const waiting = await readInfo(id);
+        if (waiting && !stopped) onFound(id, waiting);
+        return;
+      } catch (e) {
+        console.warn("Reading a nearby phone failed", e);
+        await wait(500);
+      }
+    }
+    // Asked again if it shows up again.
+    seen.delete(id);
+  };
+
+  const subscriptions = [
+    BLE.addDeviceFoundListener((device) => {
+      if (stopped || seen.has(device.id)) return;
+      seen.add(device.id);
+      queue = queue.then(() => (stopped ? undefined : ask(device.id)));
+    }),
+    BLE.addEventListener("scanFailed", (e) => onError(new LoanError("failed", e.message))),
+  ];
+  try {
+    BLE.startScan({ serviceUUIDs: [SERVICE], allowDuplicates: true, scanMode: "lowLatency" });
+  } catch (e) {
+    onError(new LoanError("failed", String(e)));
+  }
+
+  return async () => {
+    if (!stopped) {
+      stopped = true;
+      subscriptions.forEach((off) => off());
+      BLE.stopScan();
+    }
+    await queue;
+  };
+}
+
+export async function connectTo(id: string): Promise<LoanLink> {
+  const inbox = new Inbox();
+  const subscriptions = [
+    BLE.addCharacteristicNotificationListener((list) => {
+      for (const n of list) {
+        if (n.deviceId === id && same(n.characteristicUUID, ANSWERS)) {
+          inbox.push(new Uint8Array(n.value));
+        }
+      }
+    }),
+    BLE.addEventListener("deviceDisconnected", (e) => {
+      if (e.deviceId === id) inbox.fail(new LoanError("disconnected"));
+    }),
+  ];
+  const close = () => {
+    subscriptions.forEach((off) => off());
+    inbox.fail(new LoanError("disconnected"));
+    BLE.disconnect(id);
+  };
+  try {
+    await openDevice(id);
+    await within(BLE.subscribeToCharacteristic(id, SERVICE, ANSWERS), STEP_MS);
+    await within(
+      BLE.writeCharacteristicBytes(id, SERVICE, ANSWERS, new Uint8Array([1]), "write"),
+      STEP_MS
+    );
+  } catch (e) {
+    close();
+    throw new LoanError("disconnected", String(e));
+  }
+  return {
+    send: async (message, onProgress) => {
+      const bytes = frame(message);
+      try {
+        for (let i = 0; i < bytes.length; i += DATA_BLOCK) {
+          const block = bytes.slice(i, i + DATA_BLOCK);
+          await within(BLE.writeCharacteristicChunks(id, SERVICE, DATA, block), STEP_MS * 2);
+          onProgress?.(Math.min(i + DATA_BLOCK, message.length));
+        }
+      } catch (e) {
+        throw new LoanError("disconnected", String(e));
+      }
+    },
+    receive: (timeoutMs) => inbox.next(timeoutMs),
+    close,
+  };
+}

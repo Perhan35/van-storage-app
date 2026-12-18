@@ -43,13 +43,55 @@
       "expo-font",
       "@react-native-community/datetimepicker",
       "./plugins/withoutPushEntitlement.js",
-      "expo-notifications"
+      "expo-notifications",
+      "./plugins/withForegroundBluetoothOnly.js",
+      [
+        "munim-bluetooth",
+        {
+          "androidBluetoothPermissions": [
+            "scan",
+            "connect",
+            "advertise"
+          ],
+          "bluetoothBackground": false,
+          "multipeerServiceTypes": false,
+          "bluetoothAlwaysUsageDescription": "Bluetooth is used to lend a location to a phone next to yours, and to get it back.",
+          "bluetoothPeripheralUsageDescription": "Bluetooth is used to lend a location to a phone next to yours, and to get it back."
+        }
+      ]
     ],
     "scheme": "my-inventory",
     "extra": {
       "router": {},
       "eas": {
         "projectId": "76674d13-e082-4583-ba76-b50f2a5a569c"
+      }
+    },
+    "locales": {
+      "en": {
+        "ios": {
+          "NSBluetoothAlwaysUsageDescription": "Bluetooth is used to lend a location to a phone next to yours, and to get it back."
+        }
+      },
+      "fr": {
+        "ios": {
+          "NSBluetoothAlwaysUsageDescription": "Le Bluetooth sert à prêter un lieu à un téléphone posé à côté du vôtre, et à le récupérer."
+        }
+      },
+      "de": {
+        "ios": {
+          "NSBluetoothAlwaysUsageDescription": "Bluetooth wird verwendet, um einen Ort an ein Telefon neben Ihrem zu verleihen und ihn zurückzubekommen."
+        }
+      },
+      "es": {
+        "ios": {
+          "NSBluetoothAlwaysUsageDescription": "El Bluetooth sirve para prestar un lugar a un teléfono que está junto al suyo y para recuperarlo."
+        }
+      },
+      "it": {
+        "ios": {
+          "NSBluetoothAlwaysUsageDescription": "Il Bluetooth serve a prestare un luogo a un telefono accanto al suo e a riaverlo."
+        }
       }
     }
   }

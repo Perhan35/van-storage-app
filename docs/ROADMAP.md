@@ -195,6 +195,10 @@ questions). Summary:
 
 ## Step 4 — Device-to-device sync
 
+> Lending a location to someone nearby is built separately, over Bluetooth and without any
+> of this: see [LOCATION_LENDING.md](TODO/LOCATION_LENDING.md). This step is about two people
+> who both keep the same inventory all year.
+
 ### 4.1 The problem, precisely
 
 The current import ([repository.ts:582](../src/db/repository.ts#L582)) is not a merge:
