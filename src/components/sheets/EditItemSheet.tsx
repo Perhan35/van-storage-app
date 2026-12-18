@@ -33,11 +33,11 @@ export function EditItemSheet({ item, zones, onClose, reload, onParentChanged, o
     const moved = zoneId !== item.zone_id;
     // Also takes it out of what it was stored in.
     if (moved) await moveItem(item.id, zoneId);
-    if (parentId !== (moved ? null : item.parent_id)) {
-      await setItemParent(item.id, parentId);
-      onParentChanged?.(parentId);
-    }
+    const parentChanged = parentId !== (moved ? null : item.parent_id);
+    if (parentChanged) await setItemParent(item.id, parentId);
     await reload();
+    // Right after the reload, so the list changes once and not twice.
+    if (parentChanged) onParentChanged?.(parentId);
     if (!moved) return;
     const name = zones.find((z) => z.id === zoneId)?.name ?? "";
     return () => showToast(t("zone.stored_in", { name }));

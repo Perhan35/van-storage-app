@@ -37,6 +37,7 @@ import { HeaderIconsPreview, MenuHeaderPreview, ZoneColorPreview } from "../src/
 import { LOANS_SUPPORTED } from "../src/loan/transport";
 import { useAndroidKeyboardOverlap } from "../src/hooks/useAndroidKeyboardOverlap";
 import { FirstNameCard } from "../src/components/FirstNameCard";
+import { SeasonBadge } from "../src/components/SeasonBadge";
 import { SettingsShortcutCard } from "../src/components/SettingsShortcutCard";
 import { expirationIconColor, expirationIconName } from "../src/components/expirationIcon";
 import { ContextMenu } from "../src/components/ContextMenu";
@@ -870,8 +871,16 @@ export default function SettingsScreen() {
             value={seasonMode}
             onValueChange={(v) => handleSeasonModeChange(v as SeasonMode)}
             buttons={[
-              { value: "summer", label: t("settings.season_summer"), icon: "weather-sunny" },
-              { value: "winter", label: t("settings.season_winter"), icon: "snowflake" },
+              {
+                value: "summer",
+                label: t("settings.season_summer"),
+                icon: () => <SeasonBadge season="summer" size={22} />,
+              },
+              {
+                value: "winter",
+                label: t("settings.season_winter"),
+                icon: () => <SeasonBadge season="winter" size={22} />,
+              },
             ]}
           />
           <View style={styles.seasonCard}>

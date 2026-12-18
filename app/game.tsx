@@ -7,6 +7,7 @@ import { GameHud } from "../src/components/game/GameHud";
 import { QuestionBanner } from "../src/components/game/QuestionBanner";
 import { AnswerButtons, AnswerChoice } from "../src/components/game/AnswerButtons";
 import { FeedbackOverlay } from "../src/components/game/FeedbackOverlay";
+import { SeasonBadge } from "../src/components/SeasonBadge";
 import { useAppStore } from "../src/store/useAppStore";
 import { useAppTheme } from "../src/theme/useAppTheme";
 import { listAllItems, listAllZonesWithCounts } from "../src/db/repository";
@@ -164,8 +165,8 @@ export default function GameScreen() {
   } else if (question.kind === "season") {
     questionText = t("game.question_season", { item: question.item.name });
     choices = [
-      { key: "summer", label: t("game.season_summer"), icon: "weather-sunny" },
-      { key: "winter", label: t("game.season_winter"), icon: "snowflake" },
+      { key: "summer", label: t("game.season_summer"), iconNode: <SeasonBadge season="summer" /> },
+      { key: "winter", label: t("game.season_winter"), iconNode: <SeasonBadge season="winter" /> },
       { key: "none", label: t("game.season_none"), icon: "minus-circle-outline" },
     ];
     if (answered) correctKey = question.correct;

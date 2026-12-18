@@ -14,6 +14,8 @@ export type AnswerChoice = {
   key: string;
   label: string;
   icon?: string;
+  // Drawn in place of `icon`.
+  iconNode?: React.ReactNode;
 };
 
 type ButtonState = "idle" | "correct" | "wrong" | "dimmed";
@@ -76,7 +78,7 @@ function AnswerButton({
         onPress={onPress}
         style={[styles.button, { backgroundColor: bg, borderColor: palette.outline }]}
       >
-        {choice.icon && <Icon source={choice.icon} size={22} color={textColor} />}
+        {choice.iconNode ?? (choice.icon && <Icon source={choice.icon} size={22} color={textColor} />)}
         <Text style={[styles.label, { color: textColor }]}>{choice.label}</Text>
       </Pressable>
     </Animated.View>

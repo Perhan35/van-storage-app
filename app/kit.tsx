@@ -10,6 +10,7 @@ import { getKitData, KitData, KitItem } from "../src/db/repository";
 import { KitSeason, WantedItem } from "../src/db/database";
 import { useAppTheme } from "../src/theme/useAppTheme";
 import { HighlightFlashRow } from "../src/components/HighlightFlashRow";
+import { SeasonBadge } from "../src/components/SeasonBadge";
 import { SeasonSheet } from "../src/components/sheets/SeasonSheet";
 import { WantedFormValues, WantedItemSheet } from "../src/components/sheets/WantedItemSheet";
 import { FulfillWantedSheet } from "../src/components/sheets/FulfillWantedSheet";
@@ -290,8 +291,8 @@ export default function KitScreen() {
             value={season}
             onValueChange={handleSeasonChange}
             buttons={[
-              { value: "winter", icon: "snowflake", label: t("season.winter") },
-              { value: "summer", icon: "weather-sunny", label: t("season.summer") },
+              { value: "winter", icon: () => <SeasonBadge season="winter" size={22} />, label: t("season.winter") },
+              { value: "summer", icon: () => <SeasonBadge season="summer" size={22} />, label: t("season.summer") },
             ]}
           />
 
@@ -344,11 +345,7 @@ export default function KitScreen() {
           {showBanner && (
             <View style={[styles.banner, { backgroundColor: palette.warningSurface }]}>
               <View style={styles.bannerRow}>
-                <Icon
-                  source={oppositeSeason === "summer" ? "weather-sunny" : "snowflake"}
-                  size={22}
-                  color={palette.warningOn}
-                />
+                <SeasonBadge season={oppositeSeason} size={24} />
                 <Text variant="bodyMedium" style={styles.bannerText}>
                   {t(`kit.banner_${oppositeSeason}`, {
                     count: kit.oppositeInVan.length,
@@ -377,11 +374,7 @@ export default function KitScreen() {
         {data && total === 0 ? (
           <View style={styles.empty}>
             <View style={[styles.emptyIcon, { backgroundColor: palette.surfaceVariant }]}>
-              <Icon
-                source={season === "winter" ? "snowflake" : "weather-sunny"}
-                size={48}
-                color={palette.kitVan}
-              />
+              <SeasonBadge season={season} size={56} />
             </View>
             <Text variant="titleLarge" style={styles.emptyText}>
               {t(`kit.empty_title_${season}`)}

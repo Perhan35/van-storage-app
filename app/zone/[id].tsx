@@ -65,6 +65,12 @@ import {
 import type { Tag } from "../../src/db/database";
 import { loadExpandedItemIds, saveExpandedItemIds } from "../../src/utils/expandedItems";
 
+// Rows slide to their new place, except on Android: the slide is the suspect
+// for rows ignoring taps for seconds after adding something inside a group.
+// Seen on an installed app only, never reproduced on a computer.
+const ROW_TRANSITION =
+  Platform.OS === "android" ? undefined : LinearTransition.duration(300);
+
 // How long a freshly-checked item stays put before sliding to the bottom.
 const MOVE_DELAY_MS = 1000;
 
@@ -247,6 +253,8 @@ export default function ZoneDetailScreen() {
   itemsRef.current = items;
 
   // Opens the given items and every group they sit in, so they're visible.
+  // After a change to the items, call it once they are reloaded, with no await
+  // in between: the list then moves once instead of twice in a row.
   const revealItems = useCallback(
     (ids: (string | null | undefined)[]) => {
       const byId = indexById(itemsRef.current);
@@ -594,9 +602,9 @@ export default function ZoneDetailScreen() {
   const handleCreateItem = async ({ zoneId, parentId, input }: ItemFormValues) => {
     await addItem(zoneId, input, parentId);
     if (zoneId !== id) return () => storedInToast(zoneId);
+    await loadItems();
     // Open the group it went into, so the new item shows up.
     revealItems([parentId]);
-    await loadItems();
   };
 
   const forgetExpanded = (removedIds: string[]) =>
@@ -618,9 +626,9 @@ export default function ZoneDetailScreen() {
   const handleSetParent = async (item: Item, parentId: string | null) => {
     if (parentId === item.parent_id) return;
     await setItemParent(item.id, parentId);
+    await loadItems();
     // Keep the item in sight: open the group it went into.
     revealItems([parentId]);
-    await loadItems();
   };
 
   const handleMoveItem = async (item: Item, newZoneId: string) => {
@@ -836,7 +844,7 @@ export default function ZoneDetailScreen() {
           { paddingBottom: insets.bottom + 96 },
           showFilterBar && { paddingTop: filterBarHeight },
         ]}
-        itemLayoutAnimation={LinearTransition.duration(300)}
+        itemLayoutAnimation={ROW_TRANSITION}
         // Windowing tuning, now that rows are cheap to skip re-rendering (see
         // ItemRow's memo) — worth also trimming how many render off-screen.
         // removeClippedSubviews is turned off on purpose: FlatList turns it on

@@ -427,6 +427,8 @@ type PillOption<T extends string> = {
   value: T;
   label: string;
   icon?: string;
+  // Drawn in place of `icon` (which still stands for "has an icon").
+  iconNode?: ReactNode;
 };
 
 // One outlined pill split in parts, the selected one tinted. Options with an
@@ -472,7 +474,7 @@ export function PillChoice<T extends string>({
                 onLayout={(e) => measure(option.value, e.nativeEvent.layout.width)}
                 style={[styles.pillPart, styles.pillPartNatural]}
               >
-                <Icon source={option.icon as string} size={22} color={palette.onSurface} />
+                {option.iconNode ?? <Icon source={option.icon as string} size={22} color={palette.onSurface} />}
                 <Text numberOfLines={1} style={[styles.pillText, { color: palette.onSurface }]}>
                   {option.label}
                 </Text>
@@ -497,7 +499,8 @@ export function PillChoice<T extends string>({
               selected && { backgroundColor: palette.sheetPick },
             ]}
           >
-            {!!option.icon && <Icon source={option.icon} size={22} color={palette.onSurface} />}
+            {!!option.icon &&
+              (option.iconNode ?? <Icon source={option.icon} size={22} color={palette.onSurface} />)}
             {!iconsOnly && (
               <Text style={[styles.pillText, { color: palette.onSurface }]}>{option.label}</Text>
             )}

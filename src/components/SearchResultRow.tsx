@@ -204,7 +204,11 @@ function SearchResultRowInner({
                     icon={item.out_of_van ? "export" : item.location_icon}
                     color={item.out_of_van ? palette.danger : undefined}
                   />
-                  <SeasonBadge season={item.season} size={24} />
+                  {item.season !== "none" && (
+                    <View style={styles.seasonSlot}>
+                      <SeasonBadge season={item.season} size={24} />
+                    </View>
+                  )}
                 </View>
               );
             }}
@@ -247,6 +251,7 @@ export const SearchResultRow = React.memo(SearchResultRowInner);
 
 const styles = StyleSheet.create({
   itemIcons: { flexDirection: "row" },
+  seasonSlot: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
   quantityButton: { justifyContent: "center" },
   quantityChip: {
     minWidth: 40,

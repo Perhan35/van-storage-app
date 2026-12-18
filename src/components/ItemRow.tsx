@@ -13,7 +13,7 @@ import Animated, {
 import { Text, IconButton, List, Icon } from "react-native-paper";
 import { useTranslation } from "react-i18next";
 import { useAppTheme } from "../theme/useAppTheme";
-import { Item, Tag } from "../db/database";
+import { Item, Season, Tag } from "../db/database";
 import { seasonIconName } from "./seasonIcon";
 import { SeasonBadge } from "./SeasonBadge";
 import { expirationIconName, expirationIconColor } from "./expirationIcon";

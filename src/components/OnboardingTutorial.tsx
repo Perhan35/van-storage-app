@@ -21,7 +21,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
 import { useAppStore } from "../store/useAppStore";
 import { useAppTheme } from "../theme/useAppTheme";
-import { seasonIconColor } from "./seasonIcon";
+import { SeasonBadge } from "./SeasonBadge";
 import { hexToRgba } from "../utils/color";
 
 const MOCK_ACTION_WIDTH = 56;
@@ -123,7 +123,7 @@ function MockItemCard() {
           <Icon source="export" size={22} color="#fff" />
         </View>
         <Animated.View style={[styles.mockCard, { backgroundColor: palette.surface }, cardStyle]}>
-          <Icon source="weather-sunny" size={26} color={seasonIconColor("summer")} />
+          <SeasonBadge season="summer" size={26} />
           <View style={styles.mockCardText}>
             <Text variant="titleSmall" style={{ color: palette.onSurface }} numberOfLines={1}>
               {t("tutorial.demo_item_name")}

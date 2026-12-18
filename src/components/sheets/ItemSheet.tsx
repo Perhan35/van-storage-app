@@ -18,6 +18,7 @@ import {
 } from "../../utils/itemTree";
 import { DEFAULT_REMINDER_DAYS, MAX_REMINDER_DAYS, reminderDate } from "../../utils/reminder";
 import { EMPTY_TAGS, toggleTagId } from "../../utils/tags";
+import { SeasonBadge } from "../SeasonBadge";
 import { Stepper } from "../Stepper";
 import { TagActionChip, TagChip } from "../TagChip";
 import { TagDisc } from "../TagDisc";
@@ -414,8 +415,8 @@ export function ItemSheet({
               onChange={(season) => patch({ season })}
               options={[
                 { value: "none", label: t("season.none"), icon: "minus-circle-outline" },
-                { value: "summer", label: t("season.summer"), icon: "weather-sunny" },
-                { value: "winter", label: t("season.winter"), icon: "snowflake" },
+                { value: "summer", label: t("season.summer"), icon: "weather-sunny", iconNode: <SeasonBadge season="summer" /> },
+                { value: "winter", label: t("season.winter"), icon: "snowflake", iconNode: <SeasonBadge season="winter" /> },
               ]}
             />
           </StackedRow>

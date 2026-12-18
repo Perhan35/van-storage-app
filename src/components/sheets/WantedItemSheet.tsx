@@ -6,6 +6,7 @@ import { useDraft } from "../../hooks/useDraft";
 import { AppSheet, AppSheetHandle } from "./base/AppSheet";
 import { Card, DangerButton, FieldRow, Muted, PillChoice, StackedRow } from "./base/SheetUI";
 import { useSheetAction } from "./base/useSheetAction";
+import { SeasonBadge } from "../SeasonBadge";
 
 export type WantedFormValues = { name: string; season: KitSeason; notes: string };
 
@@ -71,8 +72,8 @@ export function WantedItemSheet({ open, item, defaultSeason, onClose, onSave, on
             value={draft.season}
             onChange={(season) => patch({ season })}
             options={[
-              { value: "winter", label: t("season.winter"), icon: "snowflake" },
-              { value: "summer", label: t("season.summer"), icon: "weather-sunny" },
+              { value: "winter", label: t("season.winter"), icon: "snowflake", iconNode: <SeasonBadge season="winter" /> },
+              { value: "summer", label: t("season.summer"), icon: "weather-sunny", iconNode: <SeasonBadge season="summer" /> },
             ]}
           />
         </StackedRow>

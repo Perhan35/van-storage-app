@@ -10,14 +10,3 @@ export function seasonIconName(season: Season): string | null {
       return null;
   }
 }
-
-export function seasonIconColor(season: Season): string | undefined {
-  switch (season) {
-    case "summer":
-      return "#F5A623";
-    case "winter":
-      return "#4A90D9";
-    default:
-      return undefined;
-  }
-}

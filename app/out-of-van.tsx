@@ -11,6 +11,7 @@ import { Season } from "../src/db/database";
 import { useTranslation } from "react-i18next";
 import { useAppTheme } from "../src/theme/useAppTheme";
 import { OutOfVanRow } from "../src/components/OutOfVanRow";
+import { SeasonBadge } from "../src/components/SeasonBadge";
 import { PillChoice } from "../src/components/sheets/base/SheetUI";
 import { EditItemSheet } from "../src/components/sheets/EditItemSheet";
 import { useOutOfVanMove } from "../src/hooks/useOutOfVanMove";
@@ -269,8 +270,8 @@ export default function OutOfVanScreen() {
             onChange={setSeasonFilter}
             options={[
               { value: "all", label: t("out.filter_all"), icon: "format-list-bulleted" },
-              { value: "summer", label: t("out.filter_summer"), icon: "weather-sunny" },
-              { value: "winter", label: t("out.filter_winter"), icon: "snowflake" },
+              { value: "summer", label: t("out.filter_summer"), icon: "weather-sunny", iconNode: <SeasonBadge season="summer" /> },
+              { value: "winter", label: t("out.filter_winter"), icon: "snowflake", iconNode: <SeasonBadge season="winter" /> },
               { value: "none", label: t("out.filter_none"), icon: "minus-circle-outline" },
             ]}
           />
