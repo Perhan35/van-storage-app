@@ -1,17 +1,20 @@
 import { Platform } from "react-native";
 import Constants from "expo-constants";
+import { getRandomBytes } from "expo-crypto";
 import { exportAllData, ExportedData } from "../db/repository";
 import { askConfirm } from "../components/sheets/base/overlayStore";
 import i18n from "../i18n";
+import { protectBackup } from "./backupCrypto";
+import { getBackupProtection } from "./backupProtection";
 
 // The export routine, shared by the Settings screen and the backup reminder's
 // "do it now" button so both produce the same file the same way.
 
-export function getBackupFilename(now: Date = new Date()): string {
+export function getBackupFilename(isProtected: boolean, now: Date = new Date()): string {
   const y = now.getFullYear();
   const m = String(now.getMonth() + 1).padStart(2, "0");
   const d = String(now.getDate()).padStart(2, "0");
-  return `my-inventory-backup-${y}${m}${d}.json`;
+  return `my-inventory-backup-${y}${m}${d}${isProtected ? "-protected" : ""}.json`;
 }
 
 function downloadJsonWeb(data: string, filename: string) {
@@ -53,9 +56,10 @@ function confirmMessage(data: ExportedData): string {
     : t("backup.export_confirm_text", counts);
 }
 
-function askToConfirm(message: string): Promise<boolean> {
+function askToConfirm(title: string, message?: string): Promise<boolean> {
   return askConfirm({
-    title: message,
+    title,
+    message,
     confirmLabel: i18n.t("backup.export_confirm_btn"),
     cancelLabel: i18n.t("map.cancel"),
   });
@@ -65,14 +69,22 @@ function askToConfirm(message: string): Promise<boolean> {
 // spinner for the export itself rather than behind the question.
 export async function runBackupExport(onConfirmed?: () => void): Promise<BackupResult> {
   try {
+    const protection = await getBackupProtection();
+    if (protection.state === "lost") {
+      return { ok: false, error: i18n.t("protect.key_lost") };
+    }
+    const key = protection.state === "on" ? protection.key : null;
     const appVersion = Constants.expoConfig?.version ?? "";
     const exported = await exportAllData(appVersion);
-    if (!(await askToConfirm(confirmMessage(exported)))) {
+    const note = key ? i18n.t("protect.export_note") : undefined;
+    if (!(await askToConfirm(confirmMessage(exported), note))) {
       return { ok: false, cancelled: true };
     }
     onConfirmed?.();
-    const data = JSON.stringify(exported, null, 2);
-    const filename = getBackupFilename();
+    const data = key
+      ? JSON.stringify(protectBackup(JSON.stringify(exported), key, getRandomBytes), null, 2)
+      : JSON.stringify(exported, null, 2);
+    const filename = getBackupFilename(!!key);
 
     if (Platform.OS === "web") {
       downloadJsonWeb(data, filename);

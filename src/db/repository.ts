@@ -47,6 +47,9 @@ export const BORROWED_LOCATION_PREFIX = "loan-";
 // Set once the app has offered to create the first tags (see checkTagSetup).
 export const TAG_SETUP_SEEN_KEY = "tagSetupSeen";
 
+// Whether backups are protected by a password (see utils/backupProtection.ts).
+export const BACKUP_PROTECTED_KEY = "backupProtected";
+
 export function isValidOutline(o: unknown): o is Outline {
   if (typeof o !== "object" || o === null) return false;
   const { w, h, points } = o as Record<string, unknown>;
@@ -1421,9 +1424,15 @@ async function holdLoans(db: SQLiteDatabase): Promise<() => Promise<void>> {
 }
 
 // What only makes sense on this device, left out of backups: which location is
-// open, whether the tags were already offered, and the names to put back.
+// open, whether the tags were already offered, the names to put back, and whether
+// backups are protected, which only works with the key this phone holds.
 const LAST_ZONE_OF_LOAN = `lastItemZone:${BORROWED_LOCATION_PREFIX}`;
-const DEVICE_PREFERENCES = ["activeLocationId", TAG_SETUP_SEEN_KEY, RENAME_UNDO_KEY];
+const DEVICE_PREFERENCES = [
+  "activeLocationId",
+  TAG_SETUP_SEEN_KEY,
+  RENAME_UNDO_KEY,
+  BACKUP_PROTECTED_KEY,
+];
 
 export function exportAllData(appVersion: string): Promise<ExportedData> {
   return withDb(async (db) => {
@@ -1487,8 +1496,12 @@ export function importAllData(
       // touching a setting simply omits that key. Without clearing first,
       // INSERT OR REPLACE below would leave the device's own stale value in
       // place instead of falling back to the default the backup implies.
-      // Only the offer to set tags up, made once per device, is kept.
-      await db.runAsync("DELETE FROM preferences WHERE key != ?", [TAG_SETUP_SEEN_KEY]);
+      // Only two things about this device are kept: the offer to set tags up,
+      // made once, and whether its backups are protected.
+      await db.runAsync("DELETE FROM preferences WHERE key NOT IN (?, ?)", [
+        TAG_SETUP_SEEN_KEY,
+        BACKUP_PROTECTED_KEY,
+      ]);
 
       for (const location of rawLocations) {
         await db.runAsync(

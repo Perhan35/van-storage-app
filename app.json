@@ -58,6 +58,12 @@
           "bluetoothAlwaysUsageDescription": "Bluetooth is used to lend a location to a phone next to yours, and to get it back.",
           "bluetoothPeripheralUsageDescription": "Bluetooth is used to lend a location to a phone next to yours, and to get it back."
         }
+      ],
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": false
+        }
       ]
     ],
     "scheme": "my-inventory",

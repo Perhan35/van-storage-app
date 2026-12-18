@@ -23,7 +23,7 @@ The app was built specifically for a **Citroën Jumpy / T&T Vans Aventourer** co
 - **Swipe actions** — swipe items left/right in zone and search views to toggle out-of-van status or (in checklist zones) checked status
 - **Search** — full-text search across item names and notes, with the same swipe actions as the zone view
 - **Local-first storage** — everything lives in a local SQLite database on the device, no account, no cloud, no network required
-- **Backup / restore** — export and import the full inventory as JSON, for transferring between devices or keeping snapshots
+- **Backup / restore** — export and import the full inventory as JSON, for transferring between devices or keeping snapshots. A switch in Settings protects the files with a password, which the phone remembers (iPhone and Android; on the web a protected backup can be opened but not made). A forgotten password can't be recovered
 - **Lending a location** — lend any location to someone nearby: pick the zones, check that both phones show the same code, and their phone gets a copy over Bluetooth, with no internet. They can change its items, not its plan. When it comes back you accept or refuse each change, one card at a time, and their copy is erased (iPhone and Android, not on the web; see [docs/TODO/LOCATION_LENDING.md](docs/TODO/LOCATION_LENDING.md))
 - **Light / dark / auto theme** — follows the device theme by default, overridable from Settings
 - **English UI** — the UI is by default in English, available in French according to the phone's settings
@@ -86,6 +86,8 @@ my-inventory-app/
 │   │   │   ├── FulfillWantedSheet.tsx    # "Got it": pick the zone for a newly owned thing
 │   │   │   ├── ExpirationSheet.tsx       # Expired / expiring-soon / up-to-date item list
 │   │   │   ├── BackupReminderSheet.tsx   # "Time to back up"
+│   │   │   ├── BackupPasswordSheet.tsx   # Choose the password that protects backups
+│   │   │   ├── UnlockBackupSheet.tsx     # Ask for the password of a backup being imported
 │   │   │   └── base/                     # AppSheet (frame, unsaved changes), questions, undo message, form rows
 │   │   ├── loans/                        # Lending a location: lend, receive, give back, review the changes
 │   │   └── game/                         # Trivia game UI (HUD, question banner, answers, feedback)
@@ -107,6 +109,9 @@ my-inventory-app/
 │   ├── utils/
 │   │   ├── expiration.ts                 # Expiration status (ok / soon / expired)
 │   │   ├── shopping.ts                   # Why an item is on the shopping list, quantity limits
+│   │   ├── backup.ts                     # Export, shared by Settings and the reminder
+│   │   ├── backupCrypto.ts               # Password-protected backup files (scrypt, XChaCha20-Poly1305)
+│   │   ├── backupProtection.ts           # The on/off state, and the key kept in the Keychain / Keystore
 │   │   ├── date.ts                       # Locale-aware date formatting
 │   │   └── color.ts / colors.ts          # Color helpers
 │   ├── hooks/useTextSelectionFix.ts      # Prevents cursor jumps in controlled TextInput fields
@@ -140,7 +145,7 @@ All data is stored in a single SQLite file managed by `expo-sqlite`. There is no
 4. Items with an `expiration_date` get a local notification scheduled via [src/notifications/reminders.ts](src/notifications/reminders.ts), fired `reminder_days` before the date; the store resyncs all reminders whenever items or the reminders-enabled setting change. On startup, if anything is expired or expiring soon, an overview dialog pops up automatically.
 5. Zones flagged as a **checklist** let items be checked off via swipe or tap, with progress reset from the zone header once everything's been used.
 6. Setting the app's **season mode** (Settings) filters/highlights seasonal items and offers a guided changeover sheet for swapping summer/winter gear.
-7. Backups go through [app/settings.tsx](app/settings.tsx): export dumps all tables to a JSON file (shared via the system share sheet on device, downloaded as a file on web); import wipes the current data and replays the JSON.
+7. Backups go through [app/settings.tsx](app/settings.tsx): export dumps all tables to a JSON file (shared via the system share sheet on device, downloaded as a file on web); import wipes the current data and replays the JSON. When protection is on, the same JSON is encrypted and put in another JSON file, next to what is needed to open it and the optional hint, which anyone can read. The phone keeps the key made from the password, not the password: a backup made with the same key opens without asking.
 
 ## Easter egg
 

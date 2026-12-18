@@ -45,7 +45,22 @@ import { SeasonSheet } from "../src/components/sheets/SeasonSheet";
 import { ExpirationSheet } from "../src/components/sheets/ExpirationSheet";
 import { askConfirm } from "../src/components/sheets/base/overlayStore";
 import { GameUnlockOverlay } from "../src/components/game/GameUnlockOverlay";
+import { BackupPasswordSheet } from "../src/components/sheets/BackupPasswordSheet";
+import { UnlockBackupSheet, UnlockedBackup } from "../src/components/sheets/UnlockBackupSheet";
 import { runBackupExport } from "../src/utils/backup";
+import {
+  isProtectedBackup,
+  openBackup,
+  ProtectedBackup,
+  readProtectedBackup,
+} from "../src/utils/backupCrypto";
+import {
+  BACKUP_PROTECTION_SUPPORTED,
+  BackupProtection,
+  getBackupProtection,
+  turnOffBackupProtection,
+  turnOnBackupProtection,
+} from "../src/utils/backupProtection";
 import { ExpirationStatus, getExpirationStatus } from "../src/utils/expiration";
 import { splitSeasonChangeover } from "../src/utils/season";
 import { triggerLightHaptic } from "../src/utils/haptics";
@@ -181,6 +196,14 @@ export default function SettingsScreen() {
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
   const [snapshotInfo, setSnapshotInfo] = useState<ImportSnapshotInfo | null>(null);
+  const [protection, setProtection] = useState<BackupProtection["state"]>("off");
+  const [passwordSheetOpen, setPasswordSheetOpen] = useState(false);
+  // The protected backup being imported, while its password is asked for.
+  const [locked, setLocked] = useState<{
+    backup: ProtectedBackup;
+    canKeep: boolean;
+    done: (result: UnlockedBackup | null) => void;
+  } | null>(null);
   const [changeoverVisible, setChangeoverVisible] = useState(false);
   const [overviewVisible, setOverviewVisible] = useState(false);
   // What the season and expiration cards count. null until first loaded.
@@ -322,8 +345,63 @@ export default function SettingsScreen() {
     setSnapshotInfo(await getLatestImportSnapshotInfo());
   };
 
+  const refreshProtection = async () => {
+    try {
+      setProtection((await getBackupProtection()).state);
+    } catch (e) {
+      console.warn("Reading the backup protection failed", e);
+    }
+  };
+
+  const handleProtectionChange = async (on: boolean) => {
+    if (on) {
+      setPasswordSheetOpen(true);
+      return;
+    }
+    const confirmed = await askConfirm({
+      title: t("protect.off_title"),
+      message: t("protect.off_text"),
+      confirmLabel: t("protect.off_btn"),
+      cancelLabel: t("map.cancel"),
+      danger: true,
+    });
+    if (!confirmed) return;
+    try {
+      await turnOffBackupProtection();
+    } catch (e) {
+      Alert.alert(t("settings.error"), (e as Error).message);
+    }
+    await refreshProtection();
+  };
+
+  // What a protected backup holds. Opens by itself when this phone made it,
+  // asks for its password otherwise. null when there is nothing to import.
+  const unlockBackup = async (raw: unknown): Promise<UnlockedBackup | null> => {
+    const backup = readProtectedBackup(raw);
+    if (typeof backup === "string") {
+      Alert.alert(
+        t("settings.error"),
+        t(backup === "newer" ? "protect.newer_version" : "protect.damaged")
+      );
+      return null;
+    }
+    const current = await getBackupProtection();
+    if (current.state === "on") {
+      const text = openBackup(backup, current.key);
+      if (text !== null) return { text, keyToKeep: null };
+    }
+    return new Promise((resolve) => {
+      setLocked({
+        backup,
+        canKeep: BACKUP_PROTECTION_SUPPORTED && current.state !== "on",
+        done: resolve,
+      });
+    });
+  };
+
   useEffect(() => {
     refreshSnapshotInfo();
+    refreshProtection();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -482,8 +560,14 @@ export default function SettingsScreen() {
       itemTags?: unknown[];
       preferences?: unknown[];
     };
+    let unlocked: UnlockedBackup | null = null;
     try {
       data = JSON.parse(content);
+      if (isProtectedBackup(data)) {
+        unlocked = await unlockBackup(data);
+        if (!unlocked) return;
+        data = JSON.parse(unlocked.text);
+      }
     } catch {
       Alert.alert(t("settings.error"), t("settings.import_invalid_json"));
       return;
@@ -650,6 +734,14 @@ export default function SettingsScreen() {
       });
       // Nothing was replaced, so there's nothing to undo.
       if (!ok) await deleteImportSnapshot(snapshotId).catch(() => {});
+      if (ok && unlocked?.keyToKeep) {
+        try {
+          await turnOnBackupProtection(unlocked.keyToKeep);
+        } catch (e) {
+          Alert.alert(t("settings.error"), t("protect.keep_error") + " " + (e as Error).message);
+        }
+        await refreshProtection();
+      }
       await refreshSnapshotInfo();
       setImporting(false);
     };
@@ -756,6 +848,32 @@ export default function SettingsScreen() {
                   date: new Date(snapshotInfo.savedAt).toLocaleString(i18n.language),
                 })}
               </Text>
+            </>
+          )}
+          {BACKUP_PROTECTION_SUPPORTED && (
+            <>
+              <View style={[styles.switchRow, styles.switchRowSpaced]}>
+                <Text variant="bodyMedium" style={styles.switchLabel}>
+                  {t("protect.label")}
+                </Text>
+                <Switch value={protection !== "off"} onValueChange={handleProtectionChange} />
+              </View>
+              <Text
+                variant="bodySmall"
+                style={{ color: protection === "lost" ? palette.sheetDanger : palette.onSurfaceVariant }}
+              >
+                {protection === "lost" ? t("protect.key_lost") : t("protect.label_hint")}
+              </Text>
+              {protection !== "off" && (
+                <Button
+                  mode="text"
+                  icon="lock-reset"
+                  onPress={() => setPasswordSheetOpen(true)}
+                  style={styles.changePassword}
+                >
+                  {t("protect.change_btn")}
+                </Button>
+              )}
             </>
           )}
           <View style={[styles.switchRow, styles.switchRowSpaced]}>
@@ -1094,6 +1212,20 @@ export default function SettingsScreen() {
             loadCardItems();
           }}
         />
+        <BackupPasswordSheet
+          open={passwordSheetOpen}
+          changing={protection !== "off"}
+          onClose={() => setPasswordSheetOpen(false)}
+          onSaved={refreshProtection}
+        />
+        <UnlockBackupSheet
+          backup={locked?.backup ?? null}
+          canKeep={!!locked?.canKeep}
+          onDone={(result) => {
+            setLocked(null);
+            locked?.done(result);
+          }}
+        />
         {/* Android's language picker: the app's own Material dropdown, since
             React Native exposes no native spinner. Never opened on iOS or web,
             which have their own pickers above. */}
@@ -1138,6 +1270,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginBottom: 12,
   },
+  changePassword: { alignSelf: "flex-start", marginTop: 4 },
   headerIconsLabel: { marginTop: 16, marginBottom: 4 },
   headerIconRow: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 8 },
   headerIconName: { flex: 1 },
