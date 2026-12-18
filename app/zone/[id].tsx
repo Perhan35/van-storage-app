@@ -8,7 +8,12 @@ import {
   useWindowDimensions,
 } from "react-native";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
-import Animated, { LinearTransition } from "react-native-reanimated";
+import Animated, {
+  LinearTransition,
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useSharedValue,
+} from "react-native-reanimated";
 import { useFocusEffect, useLocalSearchParams, useRouter, useNavigation } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -29,6 +34,7 @@ import { EditItemSheet } from "../../src/components/sheets/EditItemSheet";
 import { ItemFormValues, ItemSheet } from "../../src/components/sheets/ItemSheet";
 import { MoveToSheet, StoreInSheet } from "../../src/components/sheets/PickPlaceSheets";
 import { QuantitySheet } from "../../src/components/sheets/QuantitySheet";
+import { useOutOfVanMove } from "../../src/hooks/useOutOfVanMove";
 import { TagItemsSheet } from "../../src/components/sheets/TagItemsSheet";
 import { ZoneFormValues, ZoneSheet } from "../../src/components/sheets/ZoneSheet";
 import { BigButton } from "../../src/components/sheets/base/SheetUI";
@@ -48,7 +54,15 @@ import {
 } from "../../src/utils/itemTree";
 import { shopReason, shopReasonText } from "../../src/utils/shopping";
 import { askItemDeletion, runItemDeletion } from "../../src/utils/itemDeletion";
-import { EMPTY_TAGS } from "../../src/utils/tags";
+import { TagFilterBar } from "../../src/components/TagFilterBar";
+import {
+  EMPTY_TAGS,
+  isTagFilterOn,
+  matchesTagFilter,
+  NO_TAG_FILTER,
+  TagFilter,
+} from "../../src/utils/tags";
+import type { Tag } from "../../src/db/database";
 import { loadExpandedItemIds, saveExpandedItemIds } from "../../src/utils/expandedItems";
 
 // How long a freshly-checked item stays put before sliding to the bottom.
@@ -103,7 +117,6 @@ export default function ZoneDetailScreen() {
   const addItem = useAppStore((s) => s.addItem);
   const moveItem = useAppStore((s) => s.moveItem);
   const setItemParent = useAppStore((s) => s.setItemParent);
-  const setItemOutOfVan = useAppStore((s) => s.setItemOutOfVan);
   const setItemChecked = useAppStore((s) => s.setItemChecked);
   const setItemQuantity = useAppStore((s) => s.setItemQuantity);
   const setItemToBuy = useAppStore((s) => s.setItemToBuy);
@@ -113,6 +126,7 @@ export default function ZoneDetailScreen() {
   const splitZone = useAppStore((s) => s.splitZone);
   const zoneColorFullScreen = useAppStore((s) => s.zoneColorFullScreen);
   const itemTags = useAppStore((s) => s.itemTags);
+  const allTags = useAppStore((s) => s.tags);
 
   const [items, setItems] = useState<Item[]>([]);
   const [addItemVisible, setAddItemVisible] = useState(false);
@@ -133,6 +147,15 @@ export default function ZoneDetailScreen() {
   // Items ticked to be tagged together, null outside of that mode.
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string> | null>(null);
   const [tagItemsVisible, setTagItemsVisible] = useState(false);
+  // Tags the list is narrowed to. Starts empty on every visit.
+  const [tagFilter, setTagFilter] = useState<TagFilter>(NO_TAG_FILTER);
+  // Groups opened by hand while a filter is on. They start closed each time
+  // the filter changes, whatever the usual open groups are.
+  const [filterExpandedIds, setFilterExpandedIds] = useState<Set<string>>(new Set());
+  // Height of the filter bar, and how far it has slid up out of view (0 = shown).
+  const [filterBarHeight, setFilterBarHeight] = useState(0);
+  const filterBarOffset = useSharedValue(0);
+  const lastScrollY = useSharedValue(0);
   const swipeableRefs = useRef<Map<string, SwipeableMethods>>(new Map());
   // Items just checked linger in place (checked + struck through) for a beat
   // before sliding into the "Completed" section — these are the ids waiting
@@ -198,6 +221,15 @@ export default function ZoneDetailScreen() {
 
   const handleToggleExpanded = useCallback(
     (item: Item) => {
+      if (filteringRef.current) {
+        setFilterExpandedIds((prev) => {
+          const next = new Set(prev);
+          if (next.has(item.id)) next.delete(item.id);
+          else next.add(item.id);
+          return next;
+        });
+        return;
+      }
       updateExpanded((prev) => {
         const next = new Set(prev);
         if (next.has(item.id)) next.delete(item.id);
@@ -242,6 +274,70 @@ export default function ZoneDetailScreen() {
     }
     return { byId, children, contentCounts };
   }, [items]);
+
+  // The tags each item counts as having here: its own plus its groups'.
+  const effectiveTags = useMemo(() => {
+    const map = new Map<string, Tag[]>();
+    for (const item of items) {
+      const own = itemTags.get(item.id) ?? EMPTY_TAGS;
+      const inherited = ancestorsOf(item.id, tree.byId).flatMap((a) => itemTags.get(a.id) ?? EMPTY_TAGS);
+      if (inherited.length === 0) {
+        map.set(item.id, own);
+        continue;
+      }
+      const byId = new Map([...own, ...inherited].map((tag) => [tag.id, tag]));
+      map.set(item.id, [...byId.values()].sort((a, b) => a.sort_order - b.sort_order));
+    }
+    return map;
+  }, [items, itemTags, tree]);
+
+  // What the bar offers: the tags something in this zone has, in the user's
+  // order, and "Sans étiquette" only while some item has none.
+  const zoneTags = useMemo(() => {
+    const used = new Set<string>();
+    let hasUntagged = false;
+    for (const tags of effectiveTags.values()) {
+      if (tags.length === 0) hasUntagged = true;
+      for (const tag of tags) used.add(tag.id);
+    }
+    return { tags: allTags.filter((tag) => used.has(tag.id)), hasUntagged };
+  }, [effectiveTags, allTags]);
+
+  // The filter minus whatever the zone no longer has (a tag taken off the
+  // last item, an item tagged).
+  const activeFilter = useMemo<TagFilter>(() => {
+    const ids = tagFilter.tagIds.filter((tagId) => zoneTags.tags.some((tag) => tag.id === tagId));
+    return {
+      tagIds: ids,
+      all: tagFilter.all,
+      untagged: tagFilter.untagged && zoneTags.hasUntagged,
+    };
+  }, [tagFilter, zoneTags]);
+  const filtering = isTagFilterOn(activeFilter);
+  const filteringRef = useRef(filtering);
+  filteringRef.current = filtering;
+  const showFilterBar = zoneTags.tags.length > 0;
+
+  // With a filter on: the items that match, plus the groups they sit in.
+  const visibleIds = useMemo(() => {
+    if (!filtering) return null;
+    const visible = new Set<string>();
+    for (const item of items) {
+      if (!matchesTagFilter(effectiveTags.get(item.id) ?? EMPTY_TAGS, activeFilter)) continue;
+      visible.add(item.id);
+      for (const a of ancestorsOf(item.id, tree.byId)) visible.add(a.id);
+    }
+    return visible;
+  }, [filtering, items, effectiveTags, activeFilter, tree]);
+
+  const handleChangeFilter = useCallback(
+    (next: TagFilter) => {
+      setTagFilter(next);
+      setFilterExpandedIds(new Set());
+      filterBarOffset.value = 0;
+    },
+    [filterBarOffset]
+  );
   // A checked item counts as "done" (and sinks to the bottom) only once its
   // linger window has elapsed — while pending it keeps its active-list spot.
   const isDone = useCallback(
@@ -271,16 +367,23 @@ export default function ZoneDetailScreen() {
     const { byId, children, contentCounts } = tree;
     const rows: ListRow[] = [];
     const seen = new Set<string>();
+    // With a filter on, only what matches (and the groups around it) is
+    // listed, and the groups start closed.
+    const shown = (item: Item) => !visibleIds || visibleIds.has(item.id);
+    const openIds = visibleIds ? filterExpandedIds : expandedIds;
     const pushTree = (item: Item, depth: number) => {
       if (seen.has(item.id)) return;
       seen.add(item.id);
-      const contentCount = contentCounts.get(item.id) ?? 0;
-      const expanded = contentCount > 0 && expandedIds.has(item.id);
+      const kids = (children.get(item.id) ?? []).filter(shown);
+      const contentCount = visibleIds
+        ? descendantsOf(item.id, children).filter(shown).length
+        : contentCounts.get(item.id) ?? 0;
+      const expanded = contentCount > 0 && openIds.has(item.id);
       rows.push({ id: item.id, item, depth, contentCount, expanded });
       if (!expanded) return;
-      for (const child of sortSiblings(children.get(item.id) ?? [])) pushTree(child, depth + 1);
+      for (const child of sortSiblings(kids)) pushTree(child, depth + 1);
     };
-    const roots = sortSiblings(items.filter((item) => isRoot(item, byId)));
+    const roots = sortSiblings(items.filter((item) => isRoot(item, byId) && shown(item)));
     const firstDone = zone?.checklist ? roots.findIndex(isDone) : -1;
     roots.forEach((root, index) => {
       // Inject a "Completed" divider ahead of the first done group.
@@ -290,7 +393,7 @@ export default function ZoneDetailScreen() {
       pushTree(root, 1);
     });
     return rows;
-  }, [tree, items, expandedIds, sortSiblings, zone?.checklist, isDone]);
+  }, [tree, items, expandedIds, filterExpandedIds, visibleIds, sortSiblings, zone?.checklist, isDone]);
 
   // Opens the groups a deep-linked item (search, expiration overview) sits
   // in, so the scroll below can find its row.
@@ -523,14 +626,17 @@ export default function ZoneDetailScreen() {
   // so an unrelated row's re-render doesn't cascade into every other row's
   // swipeable/animated wrappers. A plain function identity here would defeat
   // that memoization on every render of this screen.
+  // Asks how many first when there are several of it (see useOutOfVanMove).
+  const outOfVan = useOutOfVanMove(loadItems);
+  const moveOutOfVan = outOfVan.move;
   const handleToggleOutOfVan = useCallback(
     async (item: Item) => {
       setMenu(null);
       swipeableRefs.current.get(item.id)?.close();
-      await setItemOutOfVan(item.id, !item.out_of_van);
-      await loadItems();
+      const hasContents = itemsRef.current.some((it) => it.parent_id === item.id);
+      await moveOutOfVan(item, hasContents);
     },
-    [setItemOutOfVan, loadItems]
+    [moveOutOfVan]
   );
 
   const clearPendingMove = useCallback((itemId: string) => {
@@ -674,6 +780,24 @@ export default function ZoneDetailScreen() {
     };
   };
 
+  // The filter bar follows the finger: it slides away as the list goes down
+  // and comes back as soon as the list goes up, wherever it is.
+  const handleListScroll = useAnimatedScrollHandler((e) => {
+    const y = e.contentOffset.y;
+    const maxY = e.contentSize.height - e.layoutMeasurement.height;
+    // Rubber-banding past either end isn't the user scrolling.
+    if (y <= 0) {
+      filterBarOffset.value = 0;
+    } else if (y < maxY) {
+      const next = filterBarOffset.value - (y - lastScrollY.value);
+      filterBarOffset.value = Math.min(0, Math.max(-filterBarHeight, next));
+    }
+    lastScrollY.value = y;
+  });
+  const filterBarStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: filterBarOffset.value }],
+  }));
+
   if (!zone) {
     return (
       <View style={[styles.center, { backgroundColor: palette.surface }]}>
@@ -690,6 +814,7 @@ export default function ZoneDetailScreen() {
 
   const screenBackground = zoneColorFullScreen ? zone.color + "26" : palette.surface;
 
+
   return (
     <View style={[styles.container, { backgroundColor: screenBackground }]}>
       {/* Items list */}
@@ -697,13 +822,20 @@ export default function ZoneDetailScreen() {
         ref={listRef}
         data={listData}
         keyExtractor={(item) => item.id}
-        contentContainerStyle={styles.listContent}
+        onScroll={handleListScroll}
+        scrollEventThrottle={16}
+        contentContainerStyle={[
+          styles.listContent,
+          showFilterBar && { paddingTop: filterBarHeight },
+        ]}
         itemLayoutAnimation={LinearTransition.duration(300)}
         // Windowing tuning, now that rows are cheap to skip re-rendering (see
         // ItemRow's memo) — worth also trimming how many render off-screen.
-        // removeClippedSubviews is deliberately left off: it's known to
-        // conflict with gesture-handler Swipeable rows (a clipped row can
-        // lose its open/close state), and this list's rows are swipeable.
+        // removeClippedSubviews is turned off on purpose: FlatList turns it on
+        // by itself on Android, and it's known to conflict with
+        // gesture-handler Swipeable rows (a clipped row can lose its
+        // open/close state, and detaching rows mid-scroll makes it stutter).
+        removeClippedSubviews={false}
         initialNumToRender={12}
         maxToRenderPerBatch={8}
         windowSize={10}
@@ -767,6 +899,21 @@ export default function ZoneDetailScreen() {
           </View>
         }
       />
+
+      {showFilterBar && (
+        <Animated.View
+          style={[styles.filterBar, { backgroundColor: palette.surface }, filterBarStyle]}
+          onLayout={(e) => setFilterBarHeight(e.nativeEvent.layout.height)}
+        >
+          <TagFilterBar
+            tags={zoneTags.tags}
+            filter={activeFilter}
+            onChange={handleChangeFilter}
+            showUntagged={zoneTags.hasUntagged}
+            style={[styles.filterBarInner, { backgroundColor: screenBackground }]}
+          />
+        </Animated.View>
+      )}
 
       <ContextMenu
         visible={!!menu}
@@ -927,6 +1074,8 @@ export default function ZoneDetailScreen() {
         onRemoved={forgetExpanded}
       />
 
+      {outOfVan.sheet}
+
       <QuantitySheet
         item={(quantityItemId && tree.byId.get(quantityItemId)) || null}
         onChangeQuantity={handleChangeQuantity}
@@ -988,6 +1137,8 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   listContent: { paddingBottom: 120 },
+  filterBar: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 1 },
+  filterBarInner: { paddingTop: 8 },
   completedHeader: { paddingHorizontal: 16, paddingTop: 20, paddingBottom: 6 },
   fab: {
     position: "absolute",

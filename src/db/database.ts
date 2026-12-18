@@ -287,6 +287,8 @@ export type Item = {
   min_quantity: number | null;
   // Put on the shopping list by hand.
   to_buy: number;
+  // How many are out when only some are; null = all (see utils/outOfVan).
+  out_count: number | null;
 };
 
 export type Tag = {
@@ -312,4 +314,11 @@ export type ItemInput = {
   tagIds: string[];
 };
 
-export type ZoneWithCount = Zone & { item_count: number };
+// item_count counts rows (the map's red badge). piece_count and
+// out_piece_count count pieces, quantity included, for the ring around that
+// badge: 5 bottles with 2 out are 5 pieces, 2 of them out.
+export type ZoneWithCount = Zone & {
+  item_count: number;
+  piece_count: number;
+  out_piece_count: number;
+};

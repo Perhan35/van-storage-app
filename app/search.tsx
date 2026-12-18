@@ -16,10 +16,11 @@ import { useTranslation } from "react-i18next";
 import { useAppTheme } from "../src/theme/useAppTheme";
 import { SearchResultRow } from "../src/components/SearchResultRow";
 import { EditItemSheet } from "../src/components/sheets/EditItemSheet";
+import { QuantitySheet } from "../src/components/sheets/QuantitySheet";
+import { useOutOfVanMove } from "../src/hooks/useOutOfVanMove";
 import { WantedItem } from "../src/db/database";
-import { TagActionChip, TagChip } from "../src/components/TagChip";
-import { PillChoice } from "../src/components/sheets/base/SheetUI";
-import { allTagsOf, EMPTY_TAGS, isTagFilterOn, NO_TAG_FILTER, TagFilter, toggleTagId } from "../src/utils/tags";
+import { TagFilterBar } from "../src/components/TagFilterBar";
+import { allTagsOf, EMPTY_TAGS, isTagFilterOn, NO_TAG_FILTER, TagFilter } from "../src/utils/tags";
 
 type SearchResult = SearchResultItem;
 
@@ -35,7 +36,8 @@ export default function SearchScreen() {
   const activeLocationId = useAppStore((s) => s.activeLocationId);
   const setHighlightedZoneId = useAppStore((s) => s.setHighlightedZoneId);
   const setActiveLocation = useAppStore((s) => s.setActiveLocation);
-  const setItemOutOfVan = useAppStore((s) => s.setItemOutOfVan);
+  const setItemQuantity = useAppStore((s) => s.setItemQuantity);
+  const setItemToBuy = useAppStore((s) => s.setItemToBuy);
   const setItemChecked = useAppStore((s) => s.setItemChecked);
   const zonesByLocation = useAppStore((s) => s.zonesByLocation);
   const recentSearches = useAppStore((s) => s.recentSearches);
@@ -63,6 +65,7 @@ export default function SearchScreen() {
   const [searched, setSearched] = useState(false);
   const [searchError, setSearchError] = useState(false);
   const [editingItem, setEditingItem] = useState<SearchResult | null>(null);
+  const [quantityItemId, setQuantityItemId] = useState<string | null>(null);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const swipeableRefs = useRef<Map<string, SwipeableMethods>>(new Map());
 
@@ -204,18 +207,32 @@ export default function SearchScreen() {
     if (text.length > 0 || isTagFilterOn(filterRef.current)) runSearch(text);
   }, [runSearch]);
 
+  // Asks how many first when there are several of it (see useOutOfVanMove).
+  const outOfVan = useOutOfVanMove(refreshResults);
+  const moveOutOfVan = outOfVan.move;
   const handleToggleOutOfVan = useCallback(
     async (item: SearchResult) => {
       swipeableRefs.current.get(item.id)?.close();
-      const outOfVan = !item.out_of_van;
-      await setItemOutOfVan(item.id, outOfVan);
-      setResults((rs) =>
-        rs.map((r) => (r.id === item.id ? { ...r, out_of_van: outOfVan ? 1 : 0 } : r))
-      );
-      refreshResults();
+      await moveOutOfVan(item, !!item.has_contents);
     },
-    [setItemOutOfVan, refreshResults]
+    [moveOutOfVan]
   );
+
+  // Shown at once, saved behind, like the zone list: a reload on every tap of
+  // − / + would make it lag. A failed save reads the results again.
+  const patchResult = async (itemId: string, patch: Partial<SearchResult>, save: () => Promise<void>) => {
+    setResults((rs) => rs.map((r) => (r.id === itemId ? { ...r, ...patch } : r)));
+    try {
+      await save();
+    } catch (e) {
+      console.warn("Saving the item failed", e);
+      refreshResults();
+    }
+  };
+
+  const handleOpenQuantity = useCallback((item: SearchResult) => {
+    setQuantityItemId(item.id);
+  }, []);
 
   const handleToggleChecked = useCallback(
     async (item: SearchResult) => {
@@ -274,49 +291,7 @@ export default function SearchScreen() {
         autoFocus={!untagged}
         style={styles.searchbar}
       />
-      {tags.length > 0 && (
-        <View style={[styles.filters, { borderBottomColor: palette.divider }]}>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            keyboardShouldPersistTaps="always"
-            contentContainerStyle={styles.chips}
-          >
-            {tags.map((tag) => (
-              <TagChip
-                key={tag.id}
-                tag={tag}
-                state={filter.tagIds.includes(tag.id) ? "on" : "off"}
-                onPress={() =>
-                  changeFilter({
-                    ...filter,
-                    untagged: false,
-                    tagIds: toggleTagId(filter.tagIds, tag.id, tags),
-                  })
-                }
-              />
-            ))}
-            <TagActionChip
-              icon="tag-off-outline"
-              label={t("tags.none")}
-              selected={filter.untagged}
-              onPress={() => changeFilter({ ...NO_TAG_FILTER, untagged: !filter.untagged })}
-            />
-          </ScrollView>
-          {filter.tagIds.length > 1 && (
-            <View style={styles.anyOrAll}>
-              <PillChoice<"any" | "all">
-                value={filter.all ? "all" : "any"}
-                onChange={(value) => changeFilter({ ...filter, all: value === "all" })}
-                options={[
-                  { value: "any", label: t("tags.match_any") },
-                  { value: "all", label: t("tags.match_all") },
-                ]}
-              />
-            </View>
-          )}
-        </View>
-      )}
+      {tags.length > 0 && <TagFilterBar tags={tags} filter={filter} onChange={changeFilter} />}
       {showRecentSearches ? (
         <FlatList
           data={recentSearches}
@@ -359,6 +334,9 @@ export default function SearchScreen() {
           keyboardDismissMode="on-drag"
           automaticallyAdjustKeyboardInsets
           contentContainerStyle={listContentStyle}
+          // FlatList turns this on by itself on Android, where detaching
+          // swipeable rows as they leave the screen made scrolling stutter.
+          removeClippedSubviews={false}
           renderItem={({ item }) => (
             <SearchResultRow
               item={item}
@@ -368,6 +346,7 @@ export default function SearchScreen() {
               onToggleOutOfVan={handleToggleOutOfVan}
               onPressItem={handleItemPress}
               onLongPressItem={handleLongPressItem}
+              onOpenQuantity={handleOpenQuantity}
               onSwipeableRef={handleSwipeableRef}
             />
           )}
@@ -427,6 +406,21 @@ export default function SearchScreen() {
         onClose={() => setEditingItem(null)}
         reload={reloadResults}
       />
+
+      {outOfVan.sheet}
+
+      <QuantitySheet
+        item={(quantityItemId && results.find((r) => r.id === quantityItemId)) || null}
+        onChangeQuantity={(item, quantity) =>
+          patchResult(item.id, { quantity }, () => setItemQuantity(item.id, quantity))
+        }
+        onToggleToBuy={(item) =>
+          patchResult(item.id, { to_buy: item.to_buy ? 0 : 1 }, () =>
+            setItemToBuy(item.id, !item.to_buy)
+          )
+        }
+        onClose={() => setQuantityItemId(null)}
+      />
     </View>
   );
 }
@@ -434,9 +428,6 @@ export default function SearchScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   searchbar: { margin: 12 },
-  filters: { paddingBottom: 12, gap: 12, borderBottomWidth: StyleSheet.hairlineWidth },
-  chips: { gap: 8, paddingHorizontal: 12 },
-  anyOrAll: { paddingHorizontal: 12 },
   emptyContainer: { padding: 32, alignItems: "center" },
   recentTitle: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 4 },
 });

@@ -57,10 +57,14 @@ function ZoneLabel({
   label,
   color,
   count,
+  pieces,
+  outPieces,
 }: {
   label: ZoneLabelLayout;
   color: string;
   count: number;
+  pieces: number;
+  outPieces: number;
 }) {
   const { lines, fontSize, lineHeight, textCx, textCy, firstBaselineY, rotation } = label;
   return (
@@ -84,7 +88,13 @@ function ZoneLabel({
           </TSpan>
         ))}
       </SvgText>
-      <ItemCountBadge cx={label.badgeCx} cy={label.badgeCy} count={count} />
+      <ItemCountBadge
+        cx={label.badgeCx}
+        cy={label.badgeCy}
+        count={count}
+        pieces={pieces}
+        outPieces={outPieces}
+      />
     </>
   );
 }
@@ -149,7 +159,8 @@ function ZoneOverlayInner({ zone, highlighted, dimmed, covers, editing }: Props)
   // React.memo below).
   const label = useMemo(
     () => zoneLabelLayout(zone, covers),
-    [zone.name, x, y, w, h, zone.item_count, covers]
+    // The ring around the badge takes more room: re-place when it comes or goes.
+    [zone.name, x, y, w, h, zone.item_count, zone.out_piece_count > 0, covers]
   );
   const textColor = getReadableTextColor(
     zoneColor,
@@ -180,7 +191,13 @@ function ZoneOverlayInner({ zone, highlighted, dimmed, covers, editing }: Props)
         stroke={highlighted ? "#FFFFFF" : zoneColor}
         animatedProps={animatedStrokeProps}
       />
-      <ZoneLabel label={label} color={textColor} count={zone.item_count} />
+      <ZoneLabel
+        label={label}
+        color={textColor}
+        count={zone.item_count}
+        pieces={zone.piece_count}
+        outPieces={zone.out_piece_count}
+      />
       {editing && <EditDashOutline geometry={zone.geometry} color={zoneColor} />}
     </G>
   );
@@ -213,7 +230,8 @@ function StaticZoneOverlayInner({
   const restOpacity = zone.fill_opacity ?? DEFAULT_FILL_OPACITY;
   const label = useMemo(
     () => zoneLabelLayout(zone, covers),
-    [zone.name, x, y, w, h, zone.item_count, covers]
+    // The ring around the badge takes more room: re-place when it comes or goes.
+    [zone.name, x, y, w, h, zone.item_count, zone.out_piece_count > 0, covers]
   );
   const textColor = getReadableTextColor(
     zoneColor,
@@ -234,7 +252,13 @@ function StaticZoneOverlayInner({
         stroke={zoneColor}
         strokeWidth={1.5}
       />
-      <ZoneLabel label={label} color={textColor} count={zone.item_count} />
+      <ZoneLabel
+        label={label}
+        color={textColor}
+        count={zone.item_count}
+        pieces={zone.piece_count}
+        outPieces={zone.out_piece_count}
+      />
       {editing && <EditDashOutline geometry={zone.geometry} color={zoneColor} />}
     </G>
   );

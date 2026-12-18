@@ -416,11 +416,11 @@ type PillOption<T extends string> = {
   value: T;
   label: string;
   icon?: string;
-  // The icon says it all: the label is only read out.
-  iconOnly?: boolean;
 };
 
-// One outlined pill split in parts, the selected one tinted.
+// One outlined pill split in parts, the selected one tinted. Options with an
+// icon show icon + name; when the names do not fit the width (small screen,
+// large font), the pill falls back to the icons alone.
 export function PillChoice<T extends string>({
   options,
   value,
@@ -431,8 +431,45 @@ export function PillChoice<T extends string>({
   onChange: (value: T) => void;
 }) {
   const { palette } = useAppTheme();
+  const [width, setWidth] = React.useState<number | null>(null);
+  // Natural width of all parts with their name, measured off screen.
+  const [natural, setNatural] = React.useState(0);
+  const allIcons = options.every((option) => !!option.icon);
+  // Borders: 1 around the pill, 1 between two parts.
+  const room = width === null ? 0 : width - 2 - (options.length - 1);
+  const iconsOnly = allIcons && width !== null && natural > 0 && natural > room;
+  const partWidths = React.useRef<Record<string, number>>({});
+  const measure = (key: string, w: number) => {
+    partWidths.current[key] = w;
+    const keys = Object.keys(partWidths.current);
+    if (keys.length < options.length) return;
+    const next = keys.reduce((sum, k) => sum + partWidths.current[k], 0);
+    setNatural((prev) => (Math.abs(prev - next) < 0.5 ? prev : next));
+  };
   return (
-    <View accessibilityRole="radiogroup" style={[styles.pill, { borderColor: palette.sheetMuted }]}>
+    <View
+      accessibilityRole="radiogroup"
+      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
+      style={[styles.pill, { borderColor: palette.sheetMuted }]}
+    >
+      {allIcons && (
+        <View pointerEvents="none" style={styles.pillMeasure} importantForAccessibility="no-hide-descendants">
+          <View style={styles.pillMeasureRow}>
+            {options.map((option) => (
+              <View
+                key={option.value}
+                onLayout={(e) => measure(option.value, e.nativeEvent.layout.width)}
+                style={[styles.pillPart, styles.pillPartNatural]}
+              >
+                <Icon source={option.icon as string} size={22} color={palette.onSurface} />
+                <Text numberOfLines={1} style={[styles.pillText, { color: palette.onSurface }]}>
+                  {option.label}
+                </Text>
+              </View>
+            ))}
+          </View>
+        </View>
+      )}
       {options.map((option, index) => {
         const selected = option.value === value;
         return (
@@ -444,12 +481,13 @@ export function PillChoice<T extends string>({
             onPress={() => onChange(option.value)}
             style={[
               styles.pillPart,
+              allIcons && !iconsOnly && styles.pillPartFit,
               index > 0 && { borderLeftWidth: 1, borderLeftColor: palette.sheetMuted },
               selected && { backgroundColor: palette.sheetPick },
             ]}
           >
             {!!option.icon && <Icon source={option.icon} size={22} color={palette.onSurface} />}
-            {!option.iconOnly && (
+            {!iconsOnly && (
               <Text style={[styles.pillText, { color: palette.onSurface }]}>{option.label}</Text>
             )}
           </Pressable>
@@ -550,5 +588,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
   },
   pillText: { fontSize: 15, fontWeight: "600" },
+  // Off-screen copy of the parts at their natural width, to know if names fit.
+  pillMeasure: { position: "absolute", top: 0, left: 0, width: 2000, opacity: 0 },
+  pillMeasureRow: { flexDirection: "row", alignSelf: "flex-start" },
+  pillPartNatural: { flex: 0 },
+  // Names shown: parts share the line by the width of their content.
+  pillPartFit: { flexGrow: 1, flexBasis: "auto" },
   chip: { minHeight: 44, borderRadius: 22, paddingHorizontal: 14, justifyContent: "center" },
 });

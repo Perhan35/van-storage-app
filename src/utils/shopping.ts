@@ -15,6 +15,12 @@ export function sanitizeMinQuantity(v: unknown): number | null {
   return wholeNumber(v);
 }
 
+// Null = all of it (see utils/outOfVan); 0 out makes no sense there either.
+export function sanitizeOutCount(v: unknown): number | null {
+  const n = wholeNumber(v);
+  return n === null || n === 0 ? null : n;
+}
+
 // Why an item is on the shopping list:
 // - unchecked: its zone sends whatever isn't checked there
 // - low: no more than its own minimum is left

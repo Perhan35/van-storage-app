@@ -115,6 +115,14 @@ export const ITEM_COLUMNS_TO_ADD: { name: string; ddl: string }[] = [
     name: "to_buy",
     ddl: "ALTER TABLE items ADD COLUMN to_buy INTEGER NOT NULL DEFAULT 0",
   },
+  {
+    // How many of it are out, when only some are (2 of 5 gourdes). Null =
+    // all of it, whenever out_of_van is 1: items taken out before this
+    // column existed keep meaning "all out" without any rewrite. out_of_van
+    // stays 1 as long as at least one is out (see utils/outOfVan).
+    name: "out_count",
+    ddl: "ALTER TABLE items ADD COLUMN out_count INTEGER",
+  },
 ];
 
 export const LOCATION_COLUMNS_TO_ADD: { name: string; ddl: string }[] = [

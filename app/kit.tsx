@@ -15,6 +15,7 @@ import { WantedFormValues, WantedItemSheet } from "../src/components/sheets/Want
 import { FulfillWantedSheet } from "../src/components/sheets/FulfillWantedSheet";
 import { showDeleted } from "../src/utils/itemDeletion";
 import { seasonForDate } from "../src/utils/season";
+import { isPartlyOut } from "../src/utils/outOfVan";
 
 // The three groups a kit splits into, which the summary tiles filter on.
 type Group = "van" | "home" | "missing";
@@ -157,7 +158,10 @@ export default function KitScreen() {
       home: inSeason.filter((i) => !!i.out_of_van),
       missing: (data?.wanted ?? []).filter((w) => w.season === season),
       allYear: items.filter((i) => i.season === "none"),
-      oppositeInVan: items.filter((i) => i.season === opposite && !i.out_of_van),
+      // Some of it still inside counts too (3 of 5 left in the van).
+      oppositeInVan: items.filter(
+        (i) => i.season === opposite && (!i.out_of_van || isPartlyOut(i))
+      ),
     };
   }, [data, season, isGlobalView, scopeLocationId]);
 

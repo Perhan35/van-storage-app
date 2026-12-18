@@ -18,7 +18,7 @@ import { normalizeForSearch, matchesSearch } from "../utils/search";
 import { toSqliteTimestamp } from "../utils/date";
 import { canAddInto, canNestInto } from "../utils/itemTree";
 import { sanitizeReminderDays } from "../utils/reminder";
-import { sanitizeMinQuantity, sanitizeQuantity } from "../utils/shopping";
+import { sanitizeMinQuantity, sanitizeOutCount, sanitizeQuantity } from "../utils/shopping";
 import {
   allTagsOf,
   DEFAULT_TAG_COLOR,
@@ -88,6 +88,13 @@ export function listAllZonesWithCounts(): Promise<(ZoneWithCount & { location_ic
   );
 }
 
+// utils/outOfVan's outCountOf, in SQL: how many pieces of item i are out.
+const OUT_PIECES_SQL = `CASE
+  WHEN i.out_of_van = 0 THEN 0
+  WHEN i.out_count IS NULL THEN MAX(1, i.quantity)
+  ELSE MIN(MAX(1, i.quantity), MAX(1, i.out_count))
+END`;
+
 function queryZonesWithCounts<T extends ZoneWithCount = ZoneWithCount>(
   extraSelect: string,
   joinAndWhere: string,
@@ -100,7 +107,10 @@ function queryZonesWithCounts<T extends ZoneWithCount = ZoneWithCount>(
     // restricts z to one location. This scopes the count to each selected
     // zone and rides idx_items_zone.
     const rows = await db.getAllAsync<T & { geometry: string }>(
-      `SELECT z.*, (SELECT COUNT(*) FROM items i WHERE i.zone_id = z.id) as item_count${extraSelect}
+      `SELECT z.*,
+         (SELECT COUNT(*) FROM items i WHERE i.zone_id = z.id) as item_count,
+         (SELECT COALESCE(SUM(MAX(1, i.quantity)), 0) FROM items i WHERE i.zone_id = z.id) as piece_count,
+         (SELECT COALESCE(SUM(${OUT_PIECES_SQL}), 0) FROM items i WHERE i.zone_id = z.id) as out_piece_count${extraSelect}
        FROM zones z
        ${joinAndWhere}
        ORDER BY z.sort_order`,
@@ -409,10 +419,13 @@ export type SearchResultItem = Item &
     location_id: string;
     location_name: string;
     location_icon: string;
+    // 1 when something is stored inside it.
+    has_contents: number;
   };
 
 const SEARCH_ITEM_QUERY = `
-  SELECT i.*, z.name as zone_name, z.checklist as zone_checklist, l.id as location_id, l.name as location_name, l.icon as location_icon, ${PARENT_NAMES_SELECT}
+  SELECT i.*, z.name as zone_name, z.checklist as zone_checklist, l.id as location_id, l.name as location_name, l.icon as location_icon, ${PARENT_NAMES_SELECT},
+    EXISTS (SELECT 1 FROM items c WHERE c.parent_id = i.id) as has_contents
   FROM items i
   JOIN zones z ON i.zone_id = z.id
   JOIN locations l ON z.location_id = l.id
@@ -459,8 +472,33 @@ export function setItemsOutOfVan(itemIds: string[], outOfVan: boolean): Promise<
   if (itemIds.length === 0) return Promise.resolve();
   return withDb(async (db) => {
     await db.runAsync(
-      `${subtreeCte(itemIds.length)} UPDATE items SET out_of_van = ?, updated_at = datetime('now') WHERE id IN (SELECT id FROM subtree)`,
+      `${subtreeCte(itemIds.length)} UPDATE items SET out_of_van = ?, out_count = NULL, updated_at = datetime('now') WHERE id IN (SELECT id FROM subtree)`,
       [...itemIds, outOfVan ? 1 : 0]
+    );
+  });
+}
+
+// Leaves `count` of it out of the van (2 of 5 gourdes). None or all of it
+// works like setItemOutOfVan, what's inside included; anything in between
+// changes the item alone (see outOfVanMove: only items with nothing inside
+// are ever split).
+export function setItemOutCount(itemId: string, count: number): Promise<void> {
+  return withDb(async (db) => {
+    const item = await db.getFirstAsync<{ quantity: number }>(
+      "SELECT quantity FROM items WHERE id = ?",
+      [itemId]
+    );
+    if (!item) return;
+    if (count <= 0 || count >= item.quantity) {
+      await db.runAsync(
+        `${subtreeCte(1)} UPDATE items SET out_of_van = ?, out_count = NULL, updated_at = datetime('now') WHERE id IN (SELECT id FROM subtree)`,
+        [itemId, count > 0 ? 1 : 0]
+      );
+      return;
+    }
+    await db.runAsync(
+      "UPDATE items SET out_of_van = 1, out_count = ?, updated_at = datetime('now') WHERE id = ?",
+      [Math.floor(count), itemId]
     );
   });
 }
@@ -509,10 +547,13 @@ export type OutOfVanItem = Item &
     location_id: string;
     location_name: string;
     location_icon: string;
+    // 1 when something is stored inside it, out or not.
+    has_contents: number;
   };
 
 const OUT_OF_VAN_ITEM_QUERY = `
-  SELECT i.*, z.name as zone_name, z.color as zone_color, l.id as location_id, l.name as location_name, l.icon as location_icon, ${PARENT_NAMES_SELECT}
+  SELECT i.*, z.name as zone_name, z.color as zone_color, l.id as location_id, l.name as location_name, l.icon as location_icon, ${PARENT_NAMES_SELECT},
+    EXISTS (SELECT 1 FROM items c WHERE c.parent_id = i.id) as has_contents
   FROM items i
   JOIN zones z ON i.zone_id = z.id
   JOIN locations l ON z.location_id = l.id
@@ -1428,7 +1469,7 @@ export function importAllData(
       // its parent in the file, and the foreign key would refuse it.
       for (const item of rawItems) {
         await db.runAsync(
-          "INSERT INTO items (id, name, zone_id, notes, out_of_van, season, checked, expiration_date, reminder_days, quantity, min_quantity, to_buy, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO items (id, name, zone_id, notes, out_of_van, season, checked, expiration_date, reminder_days, quantity, min_quantity, to_buy, out_count, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
           [
             item.id as string,
             item.name as string,
@@ -1443,6 +1484,8 @@ export function importAllData(
             sanitizeQuantity(item.quantity),
             sanitizeMinQuantity(item.min_quantity),
             item.to_buy ? 1 : 0,
+            // Older backups have none: null = all of it, when it is out.
+            item.out_of_van ? sanitizeOutCount(item.out_count) : null,
             toSqliteTimestamp(item.created_at),
             toSqliteTimestamp(item.updated_at),
           ]

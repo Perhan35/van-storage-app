@@ -13,7 +13,7 @@ import Animated, {
   useAnimatedStyle,
   useReducedMotion,
 } from "react-native-reanimated";
-import { IconButton, List } from "react-native-paper";
+import { Icon, IconButton, List, Text } from "react-native-paper";
 import { useTranslation } from "react-i18next";
 import { useAppTheme } from "../theme/useAppTheme";
 import { Tag } from "../db/database";
@@ -21,8 +21,11 @@ import { OutOfVanItem, parentPath } from "../db/repository";
 import { seasonIconName, seasonIconColor } from "./seasonIcon";
 import { triggerHaptic } from "../utils/haptics";
 import { titleWithTags } from "./TagDisc";
+import { swipeableFeel, SWIPE_ACTION_WIDTH, DISABLE_RIGHTWARD_DRAG } from "./swipeConfig";
+import { showsOutPieces } from "../utils/outOfVan";
+import { OutPiecesBar } from "./OutPiecesBar";
 
-const ACTION_WIDTH = 64;
+const ACTION_WIDTH = SWIPE_ACTION_WIDTH;
 
 // Slides the action button in from its edge as the row is swiped open.
 // Swiping left reveals it, matching the out-of-van toggle direction used
@@ -96,7 +99,9 @@ function OutOfVanRowInner({
     >
       <ReanimatedSwipeable
         ref={(ref) => onSwipeableRef(item.id, ref)}
-        overshootRight={false}
+        {...swipeableFeel}
+        // Nothing on the left: the touch goes to the swipe-back gesture.
+        dragOffsetFromLeft={DISABLE_RIGHTWARD_DRAG}
         onSwipeableOpen={(direction) => {
           if (direction === SwipeDirection.LEFT) onPutBack(item);
         }}
@@ -111,27 +116,55 @@ function OutOfVanRowInner({
       >
         <List.Item
           title={titleWithTags(item.name, tags)}
-          description={[
-            `📍 ${isGlobalView ? `${item.location_name} • ` : ""}${[item.zone_name, ...parentPath(item)].join(" › ")}`,
-            contentCount > 0 ? t("out.content_count", { count: contentCount }) : null,
-            item.notes || null,
-          ]
-            .filter(Boolean)
-            .join(" • ")}
+          description={(props) => (
+            <View>
+              <Text
+                style={{ color: props.color, fontSize: props.fontSize }}
+                // Two lines at most, as Paper does for a plain description.
+                numberOfLines={2}
+                ellipsizeMode={props.ellipsizeMode}
+              >
+                {[
+                  `📍 ${isGlobalView ? `${item.location_name} • ` : ""}${[item.zone_name, ...parentPath(item)].join(" › ")}`,
+                  seasonIcon ? t(`season.${item.season}`) : null,
+                  contentCount > 0 ? t("out.content_count", { count: contentCount }) : null,
+                  item.notes || null,
+                ]
+                  .filter(Boolean)
+                  .join(" • ")}
+              </Text>
+              {/* Same as in the zone list: a segment per piece, red = still in. */}
+              {showsOutPieces(item) && <OutPiecesBar item={item} fontSize={props.fontSize} />}
+            </View>
+          )}
           onPress={() => onLocate(item)}
           onLongPress={() => {
             triggerHaptic();
             onLongPressItem(item);
           }}
+          // The season icon sits under the exit icon rather than beside it,
+          // and the put-back button hugs the right edge: both leave the
+          // title and the place more room.
           left={(props) => (
-            <View style={styles.itemIcons}>
-              <List.Icon {...props} icon="export" color={palette.danger} />
+            <View style={[props.style, styles.itemIcons]}>
+              <Icon source="export" size={24} color={palette.danger} />
               {seasonIcon && (
-                <List.Icon {...props} icon={seasonIcon} color={seasonIconColor(item.season)} />
+                // Same size as the exit icon: a smaller one, centered under
+                // it, started further right and looked out of line.
+                <Icon source={seasonIcon} size={24} color={seasonIconColor(item.season)} />
               )}
             </View>
           )}
-          right={() => <IconButton icon={item.location_icon} size={24} onPress={() => onPutBack(item)} />}
+          right={() => (
+            <IconButton
+              icon={item.location_icon}
+              size={24}
+              onPress={() => onPutBack(item)}
+              style={styles.putBackButton}
+              accessibilityLabel={t("zone.put_back")}
+            />
+          )}
+          style={styles.listItem}
         />
       </ReanimatedSwipeable>
     </Animated.View>
@@ -141,7 +174,14 @@ function OutOfVanRowInner({
 export const OutOfVanRow = React.memo(OutOfVanRowInner);
 
 const styles = StyleSheet.create({
-  itemIcons: { flexDirection: "row" },
+  // Fills the row's whole height and centers the icons in it, like the
+  // put-back button on the right. Paper's own alignSelf "center" left them
+  // level with the title on rows whose text runs over several lines.
+  itemIcons: { alignSelf: "stretch", alignItems: "flex-start", justifyContent: "center", gap: 2 },
+  // Paper's MD3 List.Item keeps 24px on the right, and IconButton its own 6px
+  // margin: trimmed, as in the zone list (ItemRow).
+  listItem: { paddingRight: 4 },
+  putBackButton: { marginRight: 0 },
   swipeAction: {
     width: ACTION_WIDTH,
     justifyContent: "center",

@@ -1,4 +1,5 @@
 import type { Zone, ZoneWithCount } from "../db/database";
+import { BADGE_RING_EXTRA, badgeRadius, hasOutRing } from "./badgeGeometry";
 
 // Where a zone's name and item-count badge go. Pure (no React), so the
 // animated zone and the still one lay out identically.
@@ -277,7 +278,9 @@ function freeRects(zone: ZoneRect, obstacles: ZoneRect[]): ZoneRect[] {
 export function zoneLabelLayout(zone: ZoneWithCount, covers: ZoneRect[]): ZoneLabelLayout {
   const area = zone.geometry;
   const count = zone.item_count;
-  const radius = count >= 100 ? 11 : count >= 10 ? 9 : 7.5;
+  const radius =
+    badgeRadius(count) +
+    (hasOutRing(zone.piece_count, zone.out_piece_count) ? BADGE_RING_EXTRA : 0);
   const badge = placeBadge(area, radius, count > 0 ? covers : []);
   const badgeFootprint = count > 0 ? radius * 2 + BADGE_MARGIN : 0;
 

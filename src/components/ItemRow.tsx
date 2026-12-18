@@ -24,8 +24,11 @@ import { AnimatedCheckRow } from "./AnimatedCheckRow";
 import { AnimatedOutOfVanRow } from "./AnimatedOutOfVanRow";
 import { HighlightFlashRow } from "./HighlightFlashRow";
 import { titleWithTags } from "./TagDisc";
+import { dragOffsetFromLeft, swipeableFeel, SWIPE_ACTION_WIDTH } from "./swipeConfig";
+import { showsOutPieces } from "../utils/outOfVan";
+import { OutPiecesBar } from "./OutPiecesBar";
 
-const ACTION_WIDTH = 64;
+const ACTION_WIDTH = SWIPE_ACTION_WIDTH;
 // Indent per nesting level (Sac > Trousse > Brosse à dent).
 const INDENT_PER_LEVEL = 28;
 // Where a level's guide line sits: just under the start of the title of the
@@ -33,14 +36,11 @@ const INDENT_PER_LEVEL = 28;
 const GUIDE_OFFSET = 18;
 
 // Non-checklist rows have no renderLeftActions, but ReanimatedSwipeable's
-// pan gesture still claims any rightward drag past its default 10px
-// threshold (see activeOffsetX in the library source) even with nothing to
+// pan gesture would still claim any rightward drag even with nothing to
 // reveal — which steals the touch from the native swipe-back gesture before
-// it can recognize it. Pushing the threshold far past any real swipe lets
-// the row's own gesture never activate rightward, so the touch falls
-// through to the stack's back gesture instead (same as swiping over the
-// screen's empty background, where no gesture competes for it at all).
-const DISABLE_RIGHTWARD_DRAG = 100000;
+// it can recognize it. dragOffsetFromLeft(false) pushes the threshold far past
+// any real swipe, so the touch falls through to the stack's back gesture
+// instead (same as swiping over the screen's empty background).
 
 // Slides the action button in from its edge as the row is swiped open.
 // `translation` mirrors the legacy Swipeable's `drag` value: positive while
@@ -157,6 +157,10 @@ function ItemRowInner({
     onOpenMenu(item, typeof pageX === "number" ? pageX : 40, typeof pageY === "number" ? pageY : 120);
   };
 
+  // "2 sortis sur 5" with a segment per piece: the export icon alone would
+  // read as all of them, and doesn't say how many are left in the van.
+  const outPieces = showsOutPieces(item);
+
   const titleStyle = [
     contentCount > 0 && styles.groupTitle,
     !!item.checked && {
@@ -169,8 +173,8 @@ function ItemRowInner({
     <ReanimatedSwipeable
       ref={(ref) => onSwipeableRef(item.id, ref)}
       enabled={!selecting}
-      overshootRight={false}
-      dragOffsetFromLeft={zoneChecklist ? undefined : DISABLE_RIGHTWARD_DRAG}
+      {...swipeableFeel}
+      dragOffsetFromLeft={dragOffsetFromLeft(zoneChecklist)}
       onSwipeableOpen={(direction) => {
         // ReanimatedSwipeable's SwipeDirection is inverted relative to the
         // legacy Swipeable: LEFT means the row moved left, revealing the
@@ -213,7 +217,7 @@ function ItemRowInner({
             <List.Item
               title={titleWithTags(item.name, tags, titleStyle)}
               description={
-                item.expiration_date || shoppingNote
+                item.expiration_date || shoppingNote || outPieces
                   ? (props) => {
                       const status = item.expiration_date
                         ? getExpirationStatus(item.expiration_date, item.reminder_days)
@@ -240,6 +244,7 @@ function ItemRowInner({
                               })}
                             </Text>
                           )}
+                          {outPieces && <OutPiecesBar item={item} fontSize={props.fontSize} />}
                           {!!shoppingNote && (
                             <View style={styles.shoppingNote}>
                               <Icon source="cart-outline" size={16} color={palette.shopping} />

@@ -1,5 +1,5 @@
 import React from "react";
-import { View, StyleSheet } from "react-native";
+import { View, StyleSheet, Pressable } from "react-native";
 import ReanimatedSwipeable, {
   SwipeableMethods,
   SwipeDirection,
@@ -24,8 +24,10 @@ import { triggerHaptic } from "../utils/haptics";
 import { AnimatedCheckRow } from "./AnimatedCheckRow";
 import { AnimatedOutOfVanRow } from "./AnimatedOutOfVanRow";
 import { titleWithTags } from "./TagDisc";
+import { dragOffsetFromLeft, swipeableFeel, SWIPE_ACTION_WIDTH } from "./swipeConfig";
+import { isPartlyOut, outCountOf } from "../utils/outOfVan";
 
-const ACTION_WIDTH = 64;
+const ACTION_WIDTH = SWIPE_ACTION_WIDTH;
 
 // Slides the action button in from its edge as the row is swiped open.
 // `translation` mirrors the legacy Swipeable's `drag` value: positive while
@@ -83,6 +85,8 @@ type Props = {
   onToggleOutOfVan: (item: SearchResultItem) => void;
   onPressItem: (item: SearchResultItem) => void;
   onLongPressItem: (item: SearchResultItem) => void;
+  // The "×4" badge, as in the zone list.
+  onOpenQuantity: (item: SearchResultItem) => void;
   onSwipeableRef: (itemId: string, ref: SwipeableMethods | null) => void;
 };
 
@@ -98,6 +102,7 @@ function SearchResultRowInner({
   onToggleOutOfVan,
   onPressItem,
   onLongPressItem,
+  onOpenQuantity,
   onSwipeableRef,
 }: Props) {
   const { t, i18n } = useTranslation();
@@ -109,7 +114,10 @@ function SearchResultRowInner({
   return (
     <ReanimatedSwipeable
       ref={(ref) => onSwipeableRef(item.id, ref)}
-      overshootRight={false}
+      {...swipeableFeel}
+      // Outside a checklist there is nothing to reveal on the left: without
+      // this a rightward drag opened an empty panel that stayed open.
+      dragOffsetFromLeft={dragOffsetFromLeft(!!item.zone_checklist)}
       onSwipeableOpen={(direction) => {
         // ReanimatedSwipeable's SwipeDirection is inverted relative to the
         // legacy Swipeable: LEFT means the row moved left, revealing the
@@ -155,8 +163,11 @@ function SearchResultRowInner({
               const location = isGlobalView ? `${item.location_name} • ` : "";
               // Where it is stored: "Salle de bain › Trousse de toilette".
               const place = [item.zone_name, ...parentPath(item)].join(" › ");
+              const outLabel = isPartlyOut(item)
+                ? t("out.some_out", { count: outCountOf(item), total: item.quantity })
+                : t("search.out_of_van");
               const zoneLine = item.out_of_van
-                ? `📍 ${location}${place} • ${t("search.out_of_van")}`
+                ? `📍 ${location}${place} • ${outLabel}`
                 : `📍 ${location}${place}`;
               return (
                 <View>
@@ -200,6 +211,34 @@ function SearchResultRowInner({
                 </View>
               );
             }}
+            right={
+              // Same rule as the zone list: one of a thing needs no number,
+              // unless its quantity is being watched.
+              item.quantity !== 1 || item.min_quantity !== null
+                ? () => (
+                    <Pressable
+                      onPress={() => onOpenQuantity(item)}
+                      hitSlop={8}
+                      style={styles.quantityButton}
+                      accessibilityRole="button"
+                      accessibilityLabel={t("zone.quantity_change", {
+                        name: item.name,
+                        quantity: item.quantity,
+                      })}
+                    >
+                      <Text
+                        variant="labelLarge"
+                        style={[
+                          styles.quantityChip,
+                          { borderColor: palette.kitAction, color: palette.kitAction },
+                        ]}
+                      >
+                        ×{item.quantity}
+                      </Text>
+                    </Pressable>
+                  )
+                : undefined
+            }
           />
         </AnimatedCheckRow>
       </AnimatedOutOfVanRow>
@@ -211,6 +250,17 @@ export const SearchResultRow = React.memo(SearchResultRowInner);
 
 const styles = StyleSheet.create({
   itemIcons: { flexDirection: "row" },
+  quantityButton: { justifyContent: "center" },
+  quantityChip: {
+    minWidth: 40,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderWidth: 1.5,
+    borderRadius: 16,
+    overflow: "hidden",
+    textAlign: "center",
+    fontWeight: "700",
+  },
   swipeAction: {
     width: ACTION_WIDTH,
     justifyContent: "center",

@@ -313,6 +313,8 @@ type AppState = {
   // Stores an item inside another one of its zone, or (null) straight in it.
   setItemParent: (itemId: string, parentId: string | null) => Promise<void>;
   setItemOutOfVan: (itemId: string, outOfVan: boolean) => Promise<void>;
+  // Leaves `count` of it out (2 of 5); 0 or all works like setItemOutOfVan.
+  setItemOutCount: (itemId: string, count: number) => Promise<void>;
   // Same as setItemOutOfVan for several items at once ("Tout charger").
   setItemsOutOfVan: (itemIds: string[], outOfVan: boolean) => Promise<void>;
   // Things still needed for a season's kit. They carry no zone and no count,
@@ -977,15 +979,17 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   updateItem: async (itemId, input) => {
     await repo.updateItem(itemId, input);
-    await get().loadZones();
+    // All locations: its quantity may change the ring of a zone elsewhere.
+    await refreshAllZones(get);
     await get().reloadTags();
     scheduleReminderSync(get);
   },
 
-  // Like setItemChecked: zones count things, not quantities, so there is no
-  // zone to refresh.
+  // Zones count pieces for the map's "still in the van" ring. Every
+  // location: search and Courses can change an item outside the active one.
   setItemQuantity: async (itemId, quantity) => {
     await repo.setItemQuantity(itemId, quantity);
+    await refreshAllZones(get);
   },
 
   setItemToBuy: async (itemId, toBuy) => {
@@ -1001,7 +1005,11 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   purchaseItem: async (itemId, bought, keepOld, check) => {
     const undo: PurchaseUndo = await repo.purchaseItem(itemId, bought, keepOld, check);
-    return () => repo.undoPurchaseItem(undo);
+    await refreshAllZones(get);
+    return async () => {
+      await repo.undoPurchaseItem(undo);
+      await refreshAllZones(get);
+    };
   },
 
   reloadTags: async () => {
@@ -1084,9 +1092,16 @@ export const useAppStore = create<AppState>((set, get) => ({
     await repo.setItemParent(itemId, parentId);
   },
 
+  // Every location, not just the active one: the map's "still in the van"
+  // ring changes, and search or Objets sortis can move an item of any place.
   setItemOutOfVan: async (itemId, outOfVan) => {
     await repo.setItemOutOfVan(itemId, outOfVan);
-    await get().loadZones();
+    await refreshAllZones(get);
+  },
+
+  setItemOutCount: async (itemId, count) => {
+    await repo.setItemOutCount(itemId, count);
+    await refreshAllZones(get);
   },
 
   setItemsOutOfVan: async (itemIds, outOfVan) => {

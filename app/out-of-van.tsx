@@ -3,7 +3,7 @@ import { View, FlatList, StyleSheet } from "react-native";
 import type { ViewInstance } from "react-native";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 import { useFocusEffect, useNavigation, useRouter } from "expo-router";
-import { Button, Divider, SegmentedButtons, Text } from "react-native-paper";
+import { Button, Divider, Text } from "react-native-paper";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "../src/store/useAppStore";
 import { getOutOfVanItems, getAllOutOfVanItems, OutOfVanItem } from "../src/db/repository";
@@ -11,7 +11,9 @@ import { Season } from "../src/db/database";
 import { useTranslation } from "react-i18next";
 import { useAppTheme } from "../src/theme/useAppTheme";
 import { OutOfVanRow } from "../src/components/OutOfVanRow";
+import { PillChoice } from "../src/components/sheets/base/SheetUI";
 import { EditItemSheet } from "../src/components/sheets/EditItemSheet";
+import { useOutOfVanMove } from "../src/hooks/useOutOfVanMove";
 import { ContextMenu } from "../src/components/ContextMenu";
 import { childrenByParent, descendantsOf } from "../src/utils/itemTree";
 import { allTagsOf } from "../src/utils/tags";
@@ -27,7 +29,6 @@ export default function OutOfVanScreen() {
   const insets = useSafeAreaInsets();
   const locations = useAppStore((s) => s.locations);
   const activeLocationId = useAppStore((s) => s.activeLocationId);
-  const setItemOutOfVan = useAppStore((s) => s.setItemOutOfVan);
   const setActiveLocation = useAppStore((s) => s.setActiveLocation);
   const zonesByLocation = useAppStore((s) => s.zonesByLocation);
   const itemTags = useAppStore((s) => s.itemTags);
@@ -194,13 +195,15 @@ export default function OutOfVanScreen() {
   // useCallback'd: passed as props to OutOfVanRow, which is React.memo'd so
   // putting one item back doesn't re-render every other row's swipeable +
   // exit/layout animation wrappers.
+  // Asks how many come back when several are out (see useOutOfVanMove).
+  const outOfVan = useOutOfVanMove(load);
+  const moveOutOfVan = outOfVan.move;
   const handlePutBack = useCallback(
     async (item: OutItem) => {
       swipeableRefs.current.get(item.id)?.close();
-      await setItemOutOfVan(item.id, false);
-      await load();
+      await moveOutOfVan(item, !!item.has_contents);
     },
-    [setItemOutOfVan, load]
+    [moveOutOfVan]
   );
 
   const handleLocate = useCallback(
@@ -260,21 +263,26 @@ export default function OutOfVanScreen() {
         </View>
       )}
       <View style={styles.filterRow}>
-        <SegmentedButtons
-          value={seasonFilter}
-          onValueChange={(v) => setSeasonFilter(v as SeasonFilter)}
-          buttons={[
-            { value: "all", label: t("out.filter_all") },
-            { value: "summer", icon: "weather-sunny", accessibilityLabel: t("out.filter_summer") },
-            { value: "winter", icon: "snowflake", accessibilityLabel: t("out.filter_winter") },
-            { value: "none", label: t("out.filter_none") },
-          ]}
-        />
+        <View style={styles.seasonFilter}>
+          <PillChoice<SeasonFilter>
+            value={seasonFilter}
+            onChange={setSeasonFilter}
+            options={[
+              { value: "all", label: t("out.filter_all"), icon: "format-list-bulleted" },
+              { value: "summer", label: t("out.filter_summer"), icon: "weather-sunny" },
+              { value: "winter", label: t("out.filter_winter"), icon: "snowflake" },
+              { value: "none", label: t("out.filter_none"), icon: "minus-circle-outline" },
+            ]}
+          />
+        </View>
       </View>
       <FlatList
         data={visibleItems}
         keyExtractor={(item) => item.id}
         contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}
+        // FlatList turns this on by itself on Android, where detaching
+        // swipeable rows as they leave the screen made scrolling stutter.
+        removeClippedSubviews={false}
         renderItem={({ item }) => (
           <OutOfVanRow
             item={item}
@@ -305,6 +313,10 @@ export default function OutOfVanScreen() {
         onClose={() => setEditingItem(null)}
         reload={load}
       />
+
+      {/* "Combien en remets-tu ?" for something with several out. Without it
+          the swipe and the button asked a question nobody could see. */}
+      {outOfVan.sheet}
 
       <ContextMenu
         visible={!!locationMenuAnchor}
@@ -358,6 +370,7 @@ const styles = StyleSheet.create({
   headerTitle: { alignItems: "center" },
   emptyContainer: { padding: 32, alignItems: "center" },
   filterRow: { paddingHorizontal: 16, paddingTop: 12, alignItems: "flex-start" },
+  seasonFilter: { alignSelf: "stretch" },
   filterRowInline: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   filterButton: { borderRadius: 8 },
   filterButtonContent: { flexDirection: "row-reverse" },

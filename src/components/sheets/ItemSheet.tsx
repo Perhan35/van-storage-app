@@ -412,9 +412,9 @@ export function ItemSheet({
               value={draft.season}
               onChange={(season) => patch({ season })}
               options={[
-                { value: "none", label: t("season.none") },
-                { value: "summer", label: t("season.summer"), icon: "weather-sunny", iconOnly: true },
-                { value: "winter", label: t("season.winter"), icon: "snowflake", iconOnly: true },
+                { value: "none", label: t("season.none"), icon: "minus-circle-outline" },
+                { value: "summer", label: t("season.summer"), icon: "weather-sunny" },
+                { value: "winter", label: t("season.winter"), icon: "snowflake" },
               ]}
             />
           </StackedRow>
