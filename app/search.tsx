@@ -1,15 +1,14 @@
-import React, { useState, useCallback, useEffect, useRef } from "react";
-import { View, FlatList, StyleSheet } from "react-native";
+import React, { useState, useCallback, useEffect, useMemo, useRef } from "react";
+import { View, FlatList, ScrollView, StyleSheet } from "react-native";
 import type { ViewInstance } from "react-native";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAndroidKeyboardOverlap } from "../src/hooks/useAndroidKeyboardOverlap";
 import { Searchbar, List, Divider, Text, IconButton } from "react-native-paper";
 import { useAppStore } from "../src/store/useAppStore";
 import {
   searchItems,
-  searchAllItems,
   searchWantedItems,
   SearchResultItem,
 } from "../src/db/repository";
@@ -18,6 +17,9 @@ import { useAppTheme } from "../src/theme/useAppTheme";
 import { SearchResultRow } from "../src/components/SearchResultRow";
 import { EditItemSheet } from "../src/components/sheets/EditItemSheet";
 import { WantedItem } from "../src/db/database";
+import { TagActionChip, TagChip } from "../src/components/TagChip";
+import { PillChoice } from "../src/components/sheets/base/SheetUI";
+import { allTagsOf, EMPTY_TAGS, isTagFilterOn, NO_TAG_FILTER, TagFilter, toggleTagId } from "../src/utils/tags";
 
 type SearchResult = SearchResultItem;
 
@@ -42,7 +44,15 @@ export default function SearchScreen() {
   // Frozen at mount, same reasoning as the out-of-van screen: search either
   // scopes to the location it was opened from, or — opened from the
   // all-locations overview — searches every location.
-  const [isGlobalView] = useState(() => useAppStore.getState().overviewMode);
+  // "Objets sans étiquette", from the list of tags, is about all of them.
+  const { untagged } = useLocalSearchParams<{ untagged?: string }>();
+  const [isGlobalView] = useState(() => !!untagged || useAppStore.getState().overviewMode);
+  const tags = useAppStore((s) => s.tags);
+  const itemTags = useAppStore((s) => s.itemTags);
+  const [filter, setFilter] = useState<TagFilter>({ ...NO_TAG_FILTER, untagged: !!untagged });
+  const filterRef = useRef(filter);
+  filterRef.current = filter;
+  const filterOn = isTagFilterOn(filter);
   const [query, setQuery] = useState("");
   const queryRef = useRef(query);
   queryRef.current = query;
@@ -79,8 +89,15 @@ export default function SearchScreen() {
     let r: SearchResult[];
     let w: WantedItem[];
     try {
-      r = isGlobalView ? await searchAllItems(text) : await searchItems(text, activeLocationId!);
-      w = await searchWantedItems(text);
+      const tagFilter = filterRef.current;
+      r = await searchItems(
+        text,
+        isGlobalView ? null : activeLocationId,
+        useAppStore.getState().itemTags,
+        tagFilter
+      );
+      // They have no tags, so a tag filter leaves them all out.
+      w = isTagFilterOn(tagFilter) ? [] : await searchWantedItems(text);
     } catch (err) {
       if (seq !== searchSeq.current) return;
       console.warn("Search query failed:", err);
@@ -102,7 +119,7 @@ export default function SearchScreen() {
       setQuery(text);
       if (debounceTimer.current) clearTimeout(debounceTimer.current);
 
-      if (text.trim().length === 0) {
+      if (text.trim().length === 0 && !isTagFilterOn(filterRef.current)) {
         searchSeq.current++;
         setResults([]);
         setWantedResults([]);
@@ -116,6 +133,25 @@ export default function SearchScreen() {
       }, SEARCH_DEBOUNCE_MS);
     },
     [runSearch]
+  );
+
+  const changeFilter = (next: TagFilter) => {
+    setFilter(next);
+    filterRef.current = next;
+    if (debounceTimer.current) clearTimeout(debounceTimer.current);
+    if (query.trim().length > 0 || isTagFilterOn(next)) runSearch(query.trim());
+    else handleSearch(query);
+  };
+
+  // Opened with a filter already on.
+  useEffect(() => {
+    if (untagged) runSearch("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once
+  }, []);
+
+  const resultTags = useMemo(
+    () => new Map(results.map((r) => [r.id, allTagsOf(r, itemTags)])),
+    [results, itemTags]
   );
 
   // Bypasses the debounce entirely so tapping a recent search feels
@@ -165,7 +201,7 @@ export default function SearchScreen() {
   // update of the tapped row, the results are read again to show all of it.
   const refreshResults = useCallback(() => {
     const text = queryRef.current.trim();
-    if (text.length > 0) runSearch(text);
+    if (text.length > 0 || isTagFilterOn(filterRef.current)) runSearch(text);
   }, [runSearch]);
 
   const handleToggleOutOfVan = useCallback(
@@ -206,7 +242,7 @@ export default function SearchScreen() {
 
   const reloadResults = async () => {
     const text = queryRef.current.trim();
-    if (text.length > 0) await runSearch(text);
+    if (text.length > 0 || isTagFilterOn(filterRef.current)) await runSearch(text);
   };
 
   const emptyTextStyle = { color: palette.onSurfaceVariant, textAlign: "center" as const };
@@ -217,7 +253,7 @@ export default function SearchScreen() {
   // on Android the part the keyboard covers is added by hand (see the hook).
   const listContentStyle = { paddingBottom: insets.bottom + 16 + androidKeyboardOverlap };
   const showRecentSearches =
-    isSearchFocused && query.trim().length === 0 && recentSearches.length > 0;
+    isSearchFocused && !filterOn && query.trim().length === 0 && recentSearches.length > 0;
 
   return (
     <View ref={containerRef} style={[styles.container, { backgroundColor: palette.surface }]}>
@@ -235,9 +271,52 @@ export default function SearchScreen() {
         onBlur={() => {
           blurTimeout.current = setTimeout(() => setIsSearchFocused(false), 150);
         }}
-        autoFocus
+        autoFocus={!untagged}
         style={styles.searchbar}
       />
+      {tags.length > 0 && (
+        <View style={[styles.filters, { borderBottomColor: palette.divider }]}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="always"
+            contentContainerStyle={styles.chips}
+          >
+            {tags.map((tag) => (
+              <TagChip
+                key={tag.id}
+                tag={tag}
+                state={filter.tagIds.includes(tag.id) ? "on" : "off"}
+                onPress={() =>
+                  changeFilter({
+                    ...filter,
+                    untagged: false,
+                    tagIds: toggleTagId(filter.tagIds, tag.id, tags),
+                  })
+                }
+              />
+            ))}
+            <TagActionChip
+              icon="tag-off-outline"
+              label={t("tags.none")}
+              selected={filter.untagged}
+              onPress={() => changeFilter({ ...NO_TAG_FILTER, untagged: !filter.untagged })}
+            />
+          </ScrollView>
+          {filter.tagIds.length > 1 && (
+            <View style={styles.anyOrAll}>
+              <PillChoice<"any" | "all">
+                value={filter.all ? "all" : "any"}
+                onChange={(value) => changeFilter({ ...filter, all: value === "all" })}
+                options={[
+                  { value: "any", label: t("tags.match_any") },
+                  { value: "all", label: t("tags.match_all") },
+                ]}
+              />
+            </View>
+          )}
+        </View>
+      )}
       {showRecentSearches ? (
         <FlatList
           data={recentSearches}
@@ -283,6 +362,7 @@ export default function SearchScreen() {
           renderItem={({ item }) => (
             <SearchResultRow
               item={item}
+              tags={resultTags.get(item.id) ?? EMPTY_TAGS}
               isGlobalView={isGlobalView}
               onToggleChecked={handleToggleChecked}
               onToggleOutOfVan={handleToggleOutOfVan}
@@ -327,13 +407,13 @@ export default function SearchScreen() {
             ) : searched ? (
               <View style={styles.emptyContainer}>
                 <Text variant="bodyMedium" style={emptyTextStyle}>
-                  {t("search.no_results", { query })}
+                  {query.trim() ? t("search.no_results", { query }) : t("tags.no_match")}
                 </Text>
               </View>
             ) : (
               <View style={styles.emptyContainer}>
                 <Text variant="bodyMedium" style={emptyTextStyle}>
-                  {t("search.empty")}
+                  {t(tags.length > 0 ? "tags.search_empty" : "search.empty")}
                 </Text>
               </View>
             )
@@ -354,6 +434,9 @@ export default function SearchScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   searchbar: { margin: 12 },
+  filters: { paddingBottom: 12, gap: 12, borderBottomWidth: StyleSheet.hairlineWidth },
+  chips: { gap: 8, paddingHorizontal: 12 },
+  anyOrAll: { paddingHorizontal: 12 },
   emptyContainer: { padding: 32, alignItems: "center" },
   recentTitle: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 4 },
 });

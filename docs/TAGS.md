@@ -1,7 +1,16 @@
 # Tags — design notes
 
+> **Built 2026-12-17.** The decisions below replace §8.1, §9 and the phasing of this document:
+> - The goal is finding items by type in search; several tags combine with OR or AND (user's choice).
+> - A group's tags cover its contents: worked out on the fly (`allTagsOf`), never copied.
+> - Item sheet: under "Plus d'options", collapsed to the icons; a chevron unfolds the list.
+> - Several items at once: "Sélectionner" in an item's ⋮ menu.
+> - First launch after the update: suggested tags, then name prefixes ("FOOD: Riz") turned into
+>   tags with a preview and an undo, then "OK". Offered once per device.
+> - The shopping list is grouped by the first tag, in the user's order (Settings › Étiquettes).
+
 Detailed design for item tags, expanding [ROADMAP.md, step 3](ROADMAP.md#step-3--cross-cutting-tags).
-**Status: not started.** Nothing in this document is implemented yet.
+**Status: built, not yet tried on a phone.**
 
 _Written 2026-11-15, codebase at `318ace7` (v0.9.3) plus the uncommitted accent-insensitive
 search change (`src/utils/search.ts`). Line numbers will drift; search for the symbol

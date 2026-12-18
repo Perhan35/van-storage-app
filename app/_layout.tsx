@@ -252,6 +252,10 @@ export default function RootLayout() {
               options={{ title: t("shop.title") }}
             />
             <Stack.Screen
+              name="tags"
+              options={{ title: t("tags.title") }}
+            />
+            <Stack.Screen
               name="game"
               options={{
                 title: t("game.title"),

@@ -7,6 +7,7 @@ import {
   ItemInput,
   KitSeason,
   WantedItem,
+  Tag,
   Location,
   LabelSide,
   LabelDef,
@@ -14,9 +15,10 @@ import {
 } from "../db/database";
 import { getPreference, setLastItemZone, setPreference } from "../db/preferences";
 import * as repo from "../db/repository";
-import type { DeleteItemMode, PurchaseUndo } from "../db/repository";
+import type { DeleteItemMode, NameChange, PurchaseUndo } from "../db/repository";
 import { cancelAllReminders, requestNotificationPermissions, syncReminders } from "../notifications/reminders";
 import { getTemplate, Outline } from "../db/templates";
+import { findTagByName, ItemTags, TagInput } from "../utils/tags";
 import { ask } from "../components/sheets/base/overlayStore";
 import i18n, { applyLanguage, isLanguagePreference, LanguagePreference } from "../i18n";
 
@@ -207,7 +209,12 @@ type AppState = {
   // the active location's, or every location's on the overview. Refreshed by
   // the map screen, the only one that shows the cart.
   shoppingCount: number;
-
+  // In the user's order.
+  tags: Tag[];
+  // The tags put on each item itself (see allTagsOf for those of its groups).
+  // Replaced as a whole by reloadTags, so a list that didn't change between
+  // two renders keeps its identity.
+  itemTags: ItemTags;
   init: () => Promise<void>;
   // Restarts a startup that failed or never came back (see the action).
   retryInit: () => Promise<void>;
@@ -282,6 +289,26 @@ type AppState = {
     keepOld: boolean,
     check: boolean
   ) => Promise<() => Promise<void>>;
+  reloadTags: () => Promise<void>;
+  // Resolves to the tags, in the order given. One whose name is already taken
+  // resolves to the tag that has it.
+  createTags: (inputs: TagInput[]) => Promise<Tag[]>;
+  updateTag: (id: string, input: TagInput) => Promise<void>;
+  deleteTag: (id: string) => Promise<void>;
+  reorderTags: (ids: string[]) => Promise<void>;
+  // Resolves to a function that puts the items' tags back.
+  changeItemsTags: (
+    itemIds: string[],
+    addIds: string[],
+    removeIds: string[]
+  ) => Promise<() => Promise<void>>;
+  // Turns name prefixes into tags. `newTags` are created along the way, under
+  // the ids the changes refer to. Resolves to how many names changed.
+  applyNameChanges: (changes: NameChange[], newTags: (TagInput & { id: string })[]) => Promise<number>;
+  undoNameChanges: () => Promise<void>;
+  // Whether to offer the first tags now: once per device, and only when there
+  // is something to tag.
+  checkTagSetup: () => Promise<boolean>;
   moveItem: (itemId: string, newZoneId: string) => Promise<void>;
   // Stores an item inside another one of its zone, or (null) straight in it.
   setItemParent: (itemId: string, parentId: string | null) => Promise<void>;
@@ -369,6 +396,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   redoStack: [],
   editSessionSnapshot: null,
   shoppingCount: 0,
+  tags: [],
+  itemTags: new Map(),
   themeMode: "auto",
   seasonMode: "summer",
   showMenuHeader: true,
@@ -423,6 +452,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         // rather than a second, redundant query.
         await get().reloadLocations();
         await get().reloadZonesByLocation();
+        await get().reloadTags();
 
         // The backup reminder measures "how long has it been" from the last
         // export — an install that never exported has nothing to measure from,
@@ -921,6 +951,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   addItem: async (zoneId, input, parentId = null) => {
     await repo.insertItem(generateId(), zoneId, input, parentId);
     await get().loadZones();
+    if (input.tagIds.length > 0) await get().reloadTags();
     scheduleReminderSync(get);
     const locationId = get().zones.find((z) => z.id === zoneId)?.location_id;
     // Only a convenience for next time: the item itself is saved.
@@ -939,6 +970,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (!deleted) return;
       await repo.restoreItem(deleted);
       await refreshAllZones(get);
+      await get().reloadTags();
       scheduleReminderSync(get);
     };
   },
@@ -946,6 +978,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   updateItem: async (itemId, input) => {
     await repo.updateItem(itemId, input);
     await get().loadZones();
+    await get().reloadTags();
     scheduleReminderSync(get);
   },
 
@@ -969,6 +1002,76 @@ export const useAppStore = create<AppState>((set, get) => ({
   purchaseItem: async (itemId, bought, keepOld, check) => {
     const undo: PurchaseUndo = await repo.purchaseItem(itemId, bought, keepOld, check);
     return () => repo.undoPurchaseItem(undo);
+  },
+
+  reloadTags: async () => {
+    const tags = await repo.listTags();
+    const links = await repo.listItemTagLinks();
+    const idsByItem = new Map<string, Set<string>>();
+    for (const { item_id, tag_id } of links) {
+      const ids = idsByItem.get(item_id);
+      if (ids) ids.add(tag_id);
+      else idsByItem.set(item_id, new Set([tag_id]));
+    }
+    const itemTags = new Map<string, Tag[]>();
+    for (const [itemId, ids] of idsByItem) {
+      itemTags.set(itemId, tags.filter((tag) => ids.has(tag.id)));
+    }
+    set({ tags, itemTags });
+  },
+
+  createTags: async (inputs) => {
+    await repo.insertTags(inputs.map((input) => ({ ...input, id: generateId() })));
+    await get().reloadTags();
+    return inputs.flatMap((input) => findTagByName(get().tags, input.name) ?? []);
+  },
+
+  updateTag: async (id, input) => {
+    await repo.updateTag(id, input);
+    await get().reloadTags();
+  },
+
+  deleteTag: async (id) => {
+    await repo.deleteTag(id);
+    await get().reloadTags();
+  },
+
+  reorderTags: async (ids) => {
+    await repo.reorderTags(ids);
+    await get().reloadTags();
+  },
+
+  changeItemsTags: async (itemIds, addIds, removeIds) => {
+    const before = await repo.changeItemsTags(itemIds, addIds, removeIds);
+    await get().reloadTags();
+    return async () => {
+      await repo.setItemsTags(before);
+      await get().reloadTags();
+    };
+  },
+
+  applyNameChanges: async (changes, newTags) => {
+    const count = await repo.applyNameChanges(changes, newTags);
+    await get().reloadTags();
+    scheduleReminderSync(get);
+    return count;
+  },
+
+  undoNameChanges: async () => {
+    await repo.undoNameChanges();
+    await get().reloadTags();
+    scheduleReminderSync(get);
+  },
+
+  checkTagSetup: async () => {
+    const { tags, zonesByLocation } = get();
+    if (tags.length > 0) return false;
+    if (!Object.values(zonesByLocation).some((zones) => zones.some((z) => z.item_count > 0))) {
+      return false;
+    }
+    if ((await getPreference(repo.TAG_SETUP_SEEN_KEY)) === "yes") return false;
+    await setPreference(repo.TAG_SETUP_SEEN_KEY, "yes");
+    return true;
   },
 
   moveItem: async (itemId, newZoneId) => {

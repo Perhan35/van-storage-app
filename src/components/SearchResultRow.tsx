@@ -14,6 +14,7 @@ import { List, IconButton } from "react-native-paper";
 import { Text } from "react-native-paper";
 import { useTranslation } from "react-i18next";
 import { useAppTheme } from "../theme/useAppTheme";
+import { Tag } from "../db/database";
 import { SearchResultItem, parentPath } from "../db/repository";
 import { seasonIconName, seasonIconColor } from "./seasonIcon";
 import { expirationIconColor } from "./expirationIcon";
@@ -22,6 +23,7 @@ import { formatExpiration } from "../utils/date";
 import { triggerHaptic } from "../utils/haptics";
 import { AnimatedCheckRow } from "./AnimatedCheckRow";
 import { AnimatedOutOfVanRow } from "./AnimatedOutOfVanRow";
+import { titleWithTags } from "./TagDisc";
 
 const ACTION_WIDTH = 64;
 
@@ -71,6 +73,8 @@ function SwipeActionButton({
 
 type Props = {
   item: SearchResultItem;
+  // Those of the groups it is in included: the row shows up without them.
+  tags: Tag[];
   // Global search (opened from the all-locations overview) prefixes each
   // row's zone line with the location name, since results can span more
   // than one location.
@@ -88,6 +92,7 @@ type Props = {
 // whose data didn't change.
 function SearchResultRowInner({
   item,
+  tags,
   isGlobalView,
   onToggleChecked,
   onToggleOutOfVan,
@@ -97,6 +102,9 @@ function SearchResultRowInner({
 }: Props) {
   const { t, i18n } = useTranslation();
   const { palette } = useAppTheme();
+  const titleStyle = item.checked
+    ? { color: palette.onSurfaceVariant, textDecorationLine: "line-through" as const }
+    : undefined;
 
   return (
     <ReanimatedSwipeable
@@ -142,7 +150,7 @@ function SearchResultRowInner({
       >
         <AnimatedCheckRow checked={!!item.checked}>
           <List.Item
-            title={item.name}
+            title={titleWithTags(item.name, tags, titleStyle)}
             description={(props) => {
               const location = isGlobalView ? `${item.location_name} • ` : "";
               // Where it is stored: "Salle de bain › Trousse de toilette".
@@ -176,11 +184,7 @@ function SearchResultRowInner({
               triggerHaptic();
               onLongPressItem(item);
             }}
-            titleStyle={
-              item.checked
-                ? { color: palette.onSurfaceVariant, textDecorationLine: "line-through" }
-                : undefined
-            }
+            titleStyle={titleStyle}
             left={(props) => {
               const seasonIcon = seasonIconName(item.season);
               return (

@@ -55,6 +55,7 @@ import { ZoneFormValues, ZoneSheet } from "../src/components/sheets/ZoneSheet";
 import { ItemFormValues, ItemSheet } from "../src/components/sheets/ItemSheet";
 import { LocationFormValues, LocationSheet } from "../src/components/sheets/LocationSheet";
 import { ExpirationSheet } from "../src/components/sheets/ExpirationSheet";
+import { TagSetupSheet } from "../src/components/sheets/TagSetupSheet";
 import { BackupReminderSheet } from "../src/components/sheets/BackupReminderSheet";
 import { InscriptionSheet } from "../src/components/sheets/InscriptionSheet";
 import { plusIcon, tagFabStyle, FAB_RADIUS_SMALL } from "../src/components/AddFab";
@@ -100,6 +101,8 @@ export default function VanMapScreen() {
   const zones = useAppStore((s) => s.zones);
   const addZone = useAppStore((s) => s.addZone);
   const addItem = useAppStore((s) => s.addItem);
+  const checkTagSetup = useAppStore((s) => s.checkTagSetup);
+  const [tagSetupVisible, setTagSetupVisible] = useState(false);
   const editMode = useAppStore((s) => s.editMode);
   const toggleEditMode = useAppStore((s) => s.toggleEditMode);
   const requestDiscard = useAppStore((s) => s.requestDiscard);
@@ -742,6 +745,13 @@ export default function VanMapScreen() {
     retryInit();
   }, [retryInit]);
 
+  // The first tags are offered once. That launch leaves the backup reminder
+  // out: "OK" at the end of the offer opens the app, not one more sheet.
+  const checkOtherPrompts = useCallback(async () => {
+    if (await checkTagSetup()) setTagSetupVisible(true);
+    else await checkBackupReminder();
+  }, [checkTagSetup, checkBackupReminder]);
+
   // Shown once per app launch: surfaces items that are already expired or
   // expiring soon, right after the data has finished loading.
   //
@@ -765,9 +775,9 @@ export default function VanMapScreen() {
           (item) => getExpirationStatus(item.expiration_date as string, item.reminder_days) !== "ok"
         );
         if (hasUrgent) setStartupOverviewVisible(true);
-        // The other launch-time prompt. One at a time: the backup reminder is
-        // only checked once this list has closed (see its onClose below).
-        else checkBackupReminder();
+        // The other launch-time prompts. One at a time: they are only checked
+        // once this list has closed (see its onClose below).
+        else checkOtherPrompts();
       });
     });
     return () => cancelIdleCallback(handle);
@@ -777,8 +787,8 @@ export default function VanMapScreen() {
     useCallback(() => {
       if (!backupCheckDue.current) return;
       backupCheckDue.current = false;
-      checkBackupReminder();
-    }, [checkBackupReminder])
+      checkOtherPrompts();
+    }, [checkOtherPrompts])
   );
 
   // Edit mode and the overview both hide the FAB; close it too, for two
@@ -1042,8 +1052,14 @@ export default function VanMapScreen() {
         onClose={(leaving) => {
           setStartupOverviewVisible(false);
           if (leaving) backupCheckDue.current = true;
-          else checkBackupReminder();
+          else checkOtherPrompts();
         }}
+      />
+
+      <TagSetupSheet
+        open={tagSetupVisible}
+        start="choose"
+        onClose={() => setTagSetupVisible(false)}
       />
 
       <BackupReminderSheet />

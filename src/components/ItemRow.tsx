@@ -13,7 +13,7 @@ import Animated, {
 import { Text, IconButton, List, Icon } from "react-native-paper";
 import { useTranslation } from "react-i18next";
 import { useAppTheme } from "../theme/useAppTheme";
-import { Item } from "../db/database";
+import { Item, Tag } from "../db/database";
 import { seasonIconName, seasonIconColor } from "./seasonIcon";
 import { expirationIconName, expirationIconColor } from "./expirationIcon";
 import { getExpirationStatus } from "../utils/expiration";
@@ -23,6 +23,7 @@ import { AnimatedCheckbox } from "./AnimatedCheckbox";
 import { AnimatedCheckRow } from "./AnimatedCheckRow";
 import { AnimatedOutOfVanRow } from "./AnimatedOutOfVanRow";
 import { HighlightFlashRow } from "./HighlightFlashRow";
+import { titleWithTags } from "./TagDisc";
 
 const ACTION_WIDTH = 64;
 // Indent per nesting level (Sac > Trousse > Brosse à dent).
@@ -87,6 +88,13 @@ function SwipeActionButton({
 
 type Props = {
   item: Item;
+  // The tags put on the item itself. Those of its group show on the group's
+  // own row. EMPTY_TAGS when it has none, so the memo below still holds.
+  tags: Tag[];
+  // While ticking items, the row only turns its tick on and off.
+  selecting: boolean;
+  selected: boolean;
+  onToggleSelected: (item: Item) => void;
   zoneChecklist: boolean;
   activeLocationIcon: string;
   // 1 for an item directly in the zone, 2 inside another item, 3 below that.
@@ -121,6 +129,10 @@ type Props = {
 // callback props below stay stable, React.memo actually skips the rest.
 function ItemRowInner({
   item,
+  tags,
+  selecting,
+  selected,
+  onToggleSelected,
   zoneChecklist,
   activeLocationIcon,
   depth,
@@ -145,9 +157,18 @@ function ItemRowInner({
     onOpenMenu(item, typeof pageX === "number" ? pageX : 40, typeof pageY === "number" ? pageY : 120);
   };
 
+  const titleStyle = [
+    contentCount > 0 && styles.groupTitle,
+    !!item.checked && {
+      color: palette.onSurfaceVariant,
+      textDecorationLine: "line-through" as const,
+    },
+  ];
+
   return (
     <ReanimatedSwipeable
       ref={(ref) => onSwipeableRef(item.id, ref)}
+      enabled={!selecting}
       overshootRight={false}
       dragOffsetFromLeft={zoneChecklist ? undefined : DISABLE_RIGHTWARD_DRAG}
       onSwipeableOpen={(direction) => {
@@ -190,7 +211,7 @@ function ItemRowInner({
         <AnimatedCheckRow checked={!!item.checked}>
           <HighlightFlashRow active={highlighted} color={palette.editModeAccent} onDone={onHighlightDone}>
             <List.Item
-              title={item.name}
+              title={titleWithTags(item.name, tags, titleStyle)}
               description={
                 item.expiration_date || shoppingNote
                   ? (props) => {
@@ -232,18 +253,14 @@ function ItemRowInner({
                     }
                   : item.notes || undefined
               }
-              onPress={() => onPressItem(item)}
+              onPress={() => (selecting ? onToggleSelected(item) : onPressItem(item))}
               onLongPress={(e) => {
+                if (selecting) return;
                 triggerHaptic();
                 openMenuAt(e);
               }}
-              titleStyle={[
-                contentCount > 0 && styles.groupTitle,
-                !!item.checked && {
-                  color: palette.onSurfaceVariant,
-                  textDecorationLine: "line-through" as const,
-                },
-              ]}
+              accessibilityState={selecting ? { selected } : undefined}
+              titleStyle={titleStyle}
               left={(props) => {
                 const seasonIcon = seasonIconName(item.season);
                 const rawExpirationStatus = item.expiration_date
@@ -254,10 +271,17 @@ function ItemRowInner({
                 // date doesn't need a persistent icon on the row.
                 const expirationStatus = rawExpirationStatus === "ok" ? null : rawExpirationStatus;
                 const hasIcons = !!item.out_of_van || !!seasonIcon || !!expirationStatus;
-                if (!zoneChecklist && !hasIcons) return null;
+                if (!zoneChecklist && !hasIcons && !selecting) return null;
                 return (
                   <View style={[styles.itemLeft, props.style]}>
-                    {!!zoneChecklist && (
+                    {selecting && (
+                      <Icon
+                        source={selected ? "check-circle" : "circle-outline"}
+                        size={26}
+                        color={selected ? palette.kitAction : palette.onSurfaceVariant}
+                      />
+                    )}
+                    {!!zoneChecklist && !selecting && (
                       <AnimatedCheckbox checked={!!item.checked} onPress={() => onToggleChecked(item)} />
                     )}
                     {!!item.out_of_van && <List.Icon icon="export" color={palette.danger} />}
@@ -276,12 +300,13 @@ function ItemRowInner({
               style={[
                 styles.listItem,
                 depth > 1 && { paddingLeft: (depth - 1) * INDENT_PER_LEVEL },
+                selected && { backgroundColor: palette.sheetSoft },
               ]}
               right={() => (
                 <View style={styles.itemRight}>
                   {/* One of a thing is the normal case and needs no number,
                       unless its quantity is being watched. */}
-                  {(item.quantity !== 1 || item.min_quantity !== null) && (
+                  {!selecting && (item.quantity !== 1 || item.min_quantity !== null) && (
                     <Pressable
                       onPress={() => onOpenQuantity(item)}
                       hitSlop={8}
@@ -332,12 +357,14 @@ function ItemRowInner({
                       />
                     </Pressable>
                   )}
-                  <IconButton
-                    icon="dots-vertical"
-                    size={24}
-                    onPress={openMenuAt}
-                    style={styles.menuButton}
-                  />
+                  {!selecting && (
+                    <IconButton
+                      icon="dots-vertical"
+                      size={24}
+                      onPress={openMenuAt}
+                      style={styles.menuButton}
+                    />
+                  )}
                 </View>
               )}
             />

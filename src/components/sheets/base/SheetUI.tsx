@@ -177,6 +177,7 @@ export function LinkRow({
   wideLabel = false,
   expanded,
   accent = false,
+  accessibilityValue = value,
 }: {
   label: string;
   value?: string;
@@ -189,20 +190,22 @@ export function LinkRow({
   expanded?: boolean;
   // The value is something to press ("Changer") rather than a value.
   accent?: boolean;
+  // What to read out when the value is a drawing (`left`).
+  accessibilityValue?: string;
 }) {
   const { palette } = useAppTheme();
   const isFold = expanded !== undefined;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={value ? `${label}, ${value}` : label}
+      accessibilityLabel={accessibilityValue ? `${label}, ${accessibilityValue}` : label}
       accessibilityState={isFold ? { expanded } : undefined}
       onPress={onPress}
       style={({ pressed }) => [styles.row, pressed && { backgroundColor: palette.sheetSoft }]}
     >
       <Text
         style={
-          isFold && !value && !left
+          isFold && !value && !left && !wideLabel
             ? [styles.value, styles.flex, { color: palette.onSurface }]
             : [
                 styles.label,

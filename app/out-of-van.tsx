@@ -14,6 +14,7 @@ import { OutOfVanRow } from "../src/components/OutOfVanRow";
 import { EditItemSheet } from "../src/components/sheets/EditItemSheet";
 import { ContextMenu } from "../src/components/ContextMenu";
 import { childrenByParent, descendantsOf } from "../src/utils/itemTree";
+import { allTagsOf } from "../src/utils/tags";
 
 type OutItem = OutOfVanItem;
 type SeasonFilter = Season | "all";
@@ -29,6 +30,7 @@ export default function OutOfVanScreen() {
   const setItemOutOfVan = useAppStore((s) => s.setItemOutOfVan);
   const setActiveLocation = useAppStore((s) => s.setActiveLocation);
   const zonesByLocation = useAppStore((s) => s.zonesByLocation);
+  const itemTags = useAppStore((s) => s.itemTags);
   // Frozen at mount: this screen is reached either from a single location's
   // map (scoped to that location) or from the all-locations overview (every
   // location's out items, with a location filter) — whichever it was when
@@ -276,6 +278,7 @@ export default function OutOfVanScreen() {
         renderItem={({ item }) => (
           <OutOfVanRow
             item={item}
+            tags={allTagsOf(item, itemTags)}
             isGlobalView={isGlobalView}
             contentCount={contentCounts.get(item.id) ?? 0}
             onPutBack={handlePutBack}

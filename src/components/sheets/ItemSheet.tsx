@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Platform, StyleSheet, Text, View } from "react-native";
+import { Alert, Platform, StyleSheet, Text, View } from "react-native";
 import type { TextInputInstance } from "react-native";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { useTranslation } from "react-i18next";
@@ -9,9 +9,18 @@ import { useDraft } from "../../hooks/useDraft";
 import { useAppStore } from "../../store/useAppStore";
 import { useAppTheme } from "../../theme/useAppTheme";
 import { formatLongDate, formatLongIso, parseIsoDate, toIsoDate } from "../../utils/date";
-import { childrenByParent, descendantsOf, parentOptions } from "../../utils/itemTree";
+import {
+  ancestorsOf,
+  childrenByParent,
+  descendantsOf,
+  indexById,
+  parentOptions,
+} from "../../utils/itemTree";
 import { DEFAULT_REMINDER_DAYS, MAX_REMINDER_DAYS, reminderDate } from "../../utils/reminder";
+import { EMPTY_TAGS, toggleTagId } from "../../utils/tags";
 import { Stepper } from "../Stepper";
+import { TagActionChip, TagChip } from "../TagChip";
+import { TagDisc } from "../TagDisc";
 import { AppSheet, AppSheetHandle } from "./base/AppSheet";
 import {
   Card,
@@ -28,6 +37,7 @@ import {
 } from "./base/SheetUI";
 import { useSheetAction } from "./base/useSheetAction";
 import { ParentPickList } from "./ParentPickList";
+import { useNewTagPage } from "./TagForm";
 
 export type ItemFormValues = { zoneId: string; parentId: string | null; input: ItemInput };
 
@@ -58,6 +68,7 @@ type Draft = {
   reminderDays: number;
   quantity: number;
   minQuantity: number | null;
+  tagIds: string[];
 };
 
 type Page = "zone" | "parent" | "date";
@@ -85,6 +96,9 @@ export function ItemSheet({
   const { t, i18n } = useTranslation();
   const { palette, isDark } = useAppTheme();
   const remindersEnabled = useAppStore((s) => s.remindersEnabled);
+  const tags = useAppStore((s) => s.tags);
+  const itemTags = useAppStore((s) => s.itemTags);
+  const newTag = useNewTagPage(open);
   const sheet = useRef<AppSheetHandle>(null);
   const nameRef = useRef<TextInputInstance>(null);
   const run = useSheetAction(sheet);
@@ -99,12 +113,14 @@ export function ItemSheet({
     reminderDays: item?.reminder_days ?? DEFAULT_REMINDER_DAYS,
     quantity: item?.quantity ?? 1,
     minQuantity: item?.min_quantity ?? null,
+    tagIds: ((item && itemTags.get(item.id)) ?? EMPTY_TAGS).map((tag) => tag.id),
   }));
 
   // How the sheet looks, which is nothing to save.
   const { draft: view, patch: setView } = useDraft<{
     page: Page | null;
     moreOpen: boolean;
+    tagsOpen: boolean;
     customReminder: boolean;
     // Date being picked on its page, kept only once confirmed.
     pickedDate: string;
@@ -116,8 +132,10 @@ export function ItemSheet({
         item.quantity !== 1 ||
         item.min_quantity !== null ||
         item.season !== "none" ||
-        item.expiration_date !== null
+        item.expiration_date !== null ||
+        itemTags.has(item.id)
       : initialParentId !== null,
+    tagsOpen: false,
     customReminder: !!item && !REMINDER_PRESETS.includes(item.reminder_days),
     pickedDate: "",
     androidPicker: false,
@@ -153,6 +171,35 @@ export function ItemSheet({
     ? zoneItems.find((i) => i.id === draft.parentId)?.name ?? ""
     : t("zone.parent_none");
 
+  // Tags that come with the group it is in. `from` is the group's name.
+  const inheritedTags = useMemo(() => {
+    if (!draft.parentId) return [];
+    const byId = indexById(zoneItems);
+    const parent = byId.get(draft.parentId);
+    const groups = parent ? [parent, ...ancestorsOf(parent.id, byId)] : [];
+    return tags.flatMap((tag) => {
+      const group = groups.find((g) => itemTags.get(g.id)?.some((other) => other.id === tag.id));
+      return group ? [{ tag, from: group.name }] : [];
+    });
+  }, [draft.parentId, zoneItems, tags, itemTags]);
+  const ownTags = tags.filter((tag) => draft.tagIds.includes(tag.id));
+  const shownTags = tags.filter(
+    (tag) => ownTags.includes(tag) || inheritedTags.some((inherited) => inherited.tag.id === tag.id)
+  );
+
+  const createTag = async () => {
+    try {
+      const tag = await newTag.create();
+      if (tag && !draft.tagIds.includes(tag.id)) {
+        patch({ tagIds: toggleTagId(draft.tagIds, tag.id, useAppStore.getState().tags) });
+      }
+      newTag.hide();
+    } catch (e) {
+      console.warn("Creating the tag failed", e);
+      Alert.alert(t("settings.error"), t("kit.save_error"));
+    }
+  };
+
   // A date picked on its page but not confirmed yet. Closing the sheet from
   // there asks about it like any other change, and "Enregistrer" keeps it.
   const datePending =
@@ -163,8 +210,14 @@ export function ItemSheet({
   const canSave = draft.name.trim().length > 0 && !!zone;
   const save = () => {
     if (!canSave) return;
-    run(() =>
-      onSave({
+    run(async () => {
+      // Typed on its page but not created yet: same rule as the date.
+      const pendingTag = newTag.pending ? await newTag.create() : undefined;
+      const tagIds =
+        pendingTag && !draft.tagIds.includes(pendingTag.id)
+          ? [...draft.tagIds, pendingTag.id]
+          : draft.tagIds;
+      return onSave({
         zoneId: draft.zoneId,
         parentId: draft.parentId,
         input: {
@@ -175,9 +228,10 @@ export function ItemSheet({
           reminderDays: draft.reminderDays,
           quantity: draft.quantity,
           minQuantity: draft.minQuantity,
+          tagIds,
         },
-      })
-    );
+      });
+    });
   };
 
   const remove = async () => {
@@ -271,6 +325,52 @@ export function ItemSheet({
           expanded={view.moreOpen}
           onPress={() => setView({ moreOpen: !view.moreOpen })}
         />
+        {view.moreOpen && (
+          <LinkRow
+            key="tags"
+            wideLabel
+            label={t("tags.title")}
+            left={
+              !view.tagsOpen && shownTags.length > 0 ? (
+                <View style={styles.discs}>
+                  {shownTags.map((tag) => (
+                    <TagDisc key={tag.id} tag={tag} size={26} />
+                  ))}
+                </View>
+              ) : undefined
+            }
+            value={!view.tagsOpen && shownTags.length === 0 ? t("season.none") : undefined}
+            accessibilityValue={shownTags.map((tag) => tag.name).join(", ")}
+            expanded={view.tagsOpen}
+            onPress={() => setView({ tagsOpen: !view.tagsOpen })}
+          />
+        )}
+        {view.moreOpen && view.tagsOpen && (
+          <View key="tag-list" style={styles.tagList}>
+            <View style={styles.chips}>
+              {tags
+                // One that comes with the group is named underneath instead.
+                .filter((tag) => ownTags.includes(tag) || !shownTags.includes(tag))
+                .map((tag) => (
+                  <TagChip
+                    key={tag.id}
+                    tag={tag}
+                    state={ownTags.includes(tag) ? "on" : "off"}
+                    onPress={() => patch({ tagIds: toggleTagId(draft.tagIds, tag.id, tags) })}
+                  />
+                ))}
+              <TagActionChip icon="plus" label={t("tags.new_short")} onPress={newTag.show} />
+            </View>
+            {inheritedTags.map(({ tag, from }) => (
+              <View key={tag.id} style={styles.inherited}>
+                <TagDisc tag={tag} />
+                <Text style={[styles.inheritedText, { color: palette.sheetMuted }]}>
+                  {t("tags.inherited", { tag: tag.name, name: from })}
+                </Text>
+              </View>
+            ))}
+          </View>
+        )}
         {view.moreOpen && (parents.length > 0 || draft.parentId !== null) && (
           <LinkRow
             key="parent"
@@ -457,10 +557,24 @@ export function ItemSheet({
       ref={sheet}
       open={open}
       onClose={onClose}
-      title={view.page ? pages[view.page] : t(item ? "zone.edit_item" : "zone.new_item")}
-      page={view.page ? { key: view.page, backLabel: t("zone.item_kind_label"), onBack: back } : null}
+      title={
+        newTag.visible
+          ? newTag.title
+          : view.page
+            ? pages[view.page]
+            : t(item ? "zone.edit_item" : "zone.new_item")
+      }
+      page={
+        newTag.visible
+          ? { key: "tag", backLabel: t("zone.item_kind_label"), onBack: newTag.hide }
+          : view.page
+            ? { key: view.page, backLabel: t("zone.item_kind_label"), onBack: back }
+            : null
+      }
       primary={
-        view.page === "date"
+        newTag.visible
+          ? { label: newTag.createLabel, onPress: createTag, disabled: !newTag.canCreate }
+          : view.page === "date"
           ? {
               label: t("zone.choose"),
               disabled: !view.pickedDate,
@@ -473,10 +587,12 @@ export function ItemSheet({
             ? undefined
             : { label: t("zone.save"), onPress: save, disabled: !canSave }
       }
-      guard={{ dirty: dirty || datePending, canSave, onSave: save }}
+      guard={{ dirty: dirty || datePending || newTag.pending, canSave, onSave: save }}
       onWillOpen={item ? undefined : () => nameRef.current?.focus()}
     >
-      {view.page === "zone"
+      {newTag.visible
+        ? newTag.content
+        : view.page === "zone"
         ? zonePage
         : view.page === "parent"
           ? parentPage
@@ -501,6 +617,18 @@ export function ItemSheet({
 
 const styles = StyleSheet.create({
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  discs: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "flex-end",
+    flexShrink: 1,
+    gap: 6,
+    paddingVertical: 8,
+  },
+  // Right under its row, which says what it is.
+  tagList: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 14, gap: 10 },
+  inherited: { flexDirection: "row", alignItems: "center", gap: 8 },
+  inheritedText: { flex: 1, fontSize: 14, lineHeight: 19 },
   customReminder: { flexDirection: "row", alignItems: "center", gap: 4 },
   customText: { flex: 1, fontSize: 16, fontWeight: "600" },
   reminderInfo: { fontSize: 14, lineHeight: 19 },

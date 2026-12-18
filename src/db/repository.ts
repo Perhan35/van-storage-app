@@ -8,6 +8,7 @@ import {
   KitSeason,
   Location,
   LocationLabels,
+  Tag,
   WantedItem,
 } from "./database";
 import { DEFAULT_LOCATION_ICON, LayoutTemplate, Outline } from "./templates";
@@ -18,9 +19,22 @@ import { toSqliteTimestamp } from "../utils/date";
 import { canAddInto, canNestInto } from "../utils/itemTree";
 import { sanitizeReminderDays } from "../utils/reminder";
 import { sanitizeMinQuantity, sanitizeQuantity } from "../utils/shopping";
+import {
+  allTagsOf,
+  DEFAULT_TAG_COLOR,
+  DEFAULT_TAG_ICON,
+  ItemTags,
+  matchesTagFilter,
+  TagFilter,
+  TagInput,
+  tagKey,
+} from "../utils/tags";
 import type { SQLiteDatabase } from "expo-sqlite";
 
 export const DEFAULT_FILL_OPACITY = 0.4;
+
+// Set once the app has offered to create the first tags (see checkTagSetup).
+export const TAG_SETUP_SEEN_KEY = "tagSetupSeen";
 
 export function isValidOutline(o: unknown): o is Outline {
   if (typeof o !== "object" || o === null) return false;
@@ -206,6 +220,7 @@ export function insertItem(
           outOfVan,
         ]
       );
+      await linkTags(db, id, input.tagIds);
       // A new, unchecked thing inside a checked Trousse unchecks it.
       await syncAncestorsChecked(db, targetParentId);
     });
@@ -217,15 +232,21 @@ export function insertItem(
 // straight into the zone).
 export type DeleteItemMode = "all" | "keep";
 
-// Resolves to the deleted row, whole, so restoreItem can put it back. That
-// covers the item alone, not what was inside it.
-export function deleteItem(itemId: string, mode: DeleteItemMode = "all"): Promise<Item | null> {
+// The row, whole, and the links that went with it.
+export type DeletedItem = { item: Item; tagIds: string[] };
+
+// Resolves to what restoreItem needs to put the item back. That covers the
+// item alone, not what was inside it.
+export function deleteItem(
+  itemId: string,
+  mode: DeleteItemMode = "all"
+): Promise<DeletedItem | null> {
   return withDb(async (db) => {
-    let deleted: Item | null = null;
+    let deleted: DeletedItem | null = null;
     await db.withTransactionAsync(async () => {
       const item = await db.getFirstAsync<Item>("SELECT * FROM items WHERE id = ?", [itemId]);
       if (!item) return;
-      deleted = item;
+      deleted = { item, tagIds: await tagIdsOf(db, itemId) };
       if (mode === "keep") {
         await db.runAsync(
           "UPDATE items SET parent_id = ?, updated_at = datetime('now') WHERE parent_id = ?",
@@ -259,7 +280,7 @@ async function insertRow(
 
 // Takes a deletion back. The item returns to the one it was stored in if that
 // one is still there, else straight to its zone.
-export function restoreItem(item: Item): Promise<void> {
+export function restoreItem({ item, tagIds }: DeletedItem): Promise<void> {
   return withDb(async (db) => {
     await db.withTransactionAsync(async () => {
       const parent = item.parent_id
@@ -272,6 +293,7 @@ export function restoreItem(item: Item): Promise<void> {
         parent_id: parent ? item.parent_id : null,
         zone_id: parent?.zone_id ?? item.zone_id,
       });
+      await linkTags(db, item.id, tagIds);
       await syncAncestorsChecked(db, parent ? item.parent_id : null);
     });
   });
@@ -279,19 +301,23 @@ export function restoreItem(item: Item): Promise<void> {
 
 export function updateItem(itemId: string, input: ItemInput): Promise<void> {
   return withDb(async (db) => {
-    await db.runAsync(
-      "UPDATE items SET name = ?, notes = ?, season = ?, expiration_date = ?, reminder_days = ?, quantity = ?, min_quantity = ?, updated_at = datetime('now') WHERE id = ?",
-      [
-        input.name,
-        input.notes,
-        input.season,
-        input.expirationDate,
-        input.reminderDays,
-        input.quantity,
-        input.minQuantity,
-        itemId,
-      ]
-    );
+    await db.withTransactionAsync(async () => {
+      await db.runAsync(
+        "UPDATE items SET name = ?, notes = ?, season = ?, expiration_date = ?, reminder_days = ?, quantity = ?, min_quantity = ?, updated_at = datetime('now') WHERE id = ?",
+        [
+          input.name,
+          input.notes,
+          input.season,
+          input.expirationDate,
+          input.reminderDays,
+          input.quantity,
+          input.minQuantity,
+          itemId,
+        ]
+      );
+      await db.runAsync("DELETE FROM item_tags WHERE item_id = ?", [itemId]);
+      await linkTags(db, itemId, input.tagIds);
+    });
   });
 }
 
@@ -361,9 +387,11 @@ export function setItemParent(itemId: string, parentId: string | null): Promise<
 export type ItemParentNames = {
   parent_name: string | null;
   grandparent_name: string | null;
+  grandparent_id: string | null;
 };
 
-const PARENT_NAMES_SELECT = "p.name as parent_name, gp.name as grandparent_name";
+const PARENT_NAMES_SELECT =
+  "p.name as parent_name, gp.name as grandparent_name, p.parent_id as grandparent_id";
 const PARENT_NAMES_JOIN = `
   LEFT JOIN items p ON i.parent_id = p.id
   LEFT JOIN items gp ON p.parent_id = gp.id
@@ -394,34 +422,30 @@ const SEARCH_ITEM_QUERY = `
 // Matching happens in JS (see normalizeForSearch) rather than with SQL LIKE,
 // whose case folding is ASCII-only: "Éponge" would miss "Eponge". An inventory
 // is a few hundred rows, so loading the candidates and filtering is cheap.
-function filterAndSortSearchResults(
-  rows: SearchResultItem[],
-  query: string
-): SearchResultItem[] {
-  const q = normalizeForSearch(query);
-  return rows
-    .filter((r) => matchesSearch(q, r.name, r.notes))
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
-}
-
+//
+// An item is also found by the name of its tags. An empty query keeps
+// everything the tag filter lets through. locationId null = every location.
 export function searchItems(
   query: string,
-  locationId: string
+  locationId: string | null,
+  itemTags: ItemTags,
+  tagFilter: TagFilter
 ): Promise<SearchResultItem[]> {
   return withDb(async (db) => {
     const rows = await db.getAllAsync<SearchResultItem>(
-      `${SEARCH_ITEM_QUERY}
-       WHERE l.id = ?`,
-      [locationId]
+      `${SEARCH_ITEM_QUERY} ${locationId ? "WHERE l.id = ?" : ""}`,
+      locationId ? [locationId] : []
     );
-    return filterAndSortSearchResults(rows, query);
-  });
-}
-
-export function searchAllItems(query: string): Promise<SearchResultItem[]> {
-  return withDb(async (db) => {
-    const rows = await db.getAllAsync<SearchResultItem>(SEARCH_ITEM_QUERY);
-    return filterAndSortSearchResults(rows, query);
+    const q = normalizeForSearch(query);
+    return rows
+      .filter((r) => {
+        const tags = allTagsOf(r, itemTags);
+        return (
+          matchesTagFilter(tags, tagFilter) &&
+          matchesSearch(q, r.name, r.notes, ...tags.map((tag) => tag.name))
+        );
+      })
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
   });
 }
 
@@ -608,6 +632,7 @@ export type ShoppingItem = Item & {
   zone_checklist: number;
   zone_shop_unchecked: number;
   has_contents: number;
+  grandparent_id: string | null;
   location_id: string;
   location_name: string;
 };
@@ -621,6 +646,7 @@ const SHOPPING_FROM = `
   FROM items i
   JOIN zones z ON i.zone_id = z.id
   JOIN locations l ON z.location_id = l.id
+  LEFT JOIN items p ON i.parent_id = p.id
   WHERE (
     i.to_buy = 1
     OR (i.min_quantity IS NOT NULL AND i.quantity <= i.min_quantity)
@@ -633,7 +659,7 @@ export function getShoppingData(locationId: string | null): Promise<ShoppingData
   return withDb(async (db) => {
     const items = await db.getAllAsync<ShoppingItem>(
       `SELECT i.*, z.name as zone_name, z.checklist as zone_checklist, z.shop_unchecked as zone_shop_unchecked,
-         ${HAS_CONTENTS} as has_contents, l.id as location_id, l.name as location_name
+         ${HAS_CONTENTS} as has_contents, p.parent_id as grandparent_id, l.id as location_id, l.name as location_name
        ${SHOPPING_FROM} ${locationId ? "AND l.id = ?" : ""}
        ORDER BY l.sort_order, i.name COLLATE NOCASE`,
       locationId ? [locationId] : []
@@ -885,6 +911,243 @@ export function updateZoneGeometry(
   });
 }
 
+// --- Tags ---
+
+// These two take the `db` they are handed, to run inside another function's
+// transaction (see the INVARIANT on withDb).
+async function tagIdsOf(db: SQLiteDatabase, itemId: string): Promise<string[]> {
+  const rows = await db.getAllAsync<{ tag_id: string }>(
+    "SELECT tag_id FROM item_tags WHERE item_id = ?",
+    [itemId]
+  );
+  return rows.map((r) => r.tag_id);
+}
+
+// Adds to the tags the item already has. One deleted in the meantime is
+// skipped: the foreign key would fail the whole save for it.
+async function linkTags(db: SQLiteDatabase, itemId: string, tagIds: string[]): Promise<void> {
+  for (const tagId of tagIds) {
+    await db.runAsync(
+      "INSERT OR IGNORE INTO item_tags (item_id, tag_id) SELECT ?, id FROM tags WHERE id = ?",
+      [itemId, tagId]
+    );
+  }
+}
+
+// Links have no date of their own: the item's is what tells the backup
+// reminder that something changed.
+async function touchItem(db: SQLiteDatabase, itemId: string): Promise<void> {
+  await db.runAsync("UPDATE items SET updated_at = datetime('now') WHERE id = ?", [itemId]);
+}
+
+export function listTags(): Promise<Tag[]> {
+  return withDb((db) => db.getAllAsync<Tag>("SELECT * FROM tags ORDER BY sort_order, name_key"));
+}
+
+export type ItemTagLink = { item_id: string; tag_id: string };
+
+export function listItemTagLinks(): Promise<ItemTagLink[]> {
+  return withDb((db) => db.getAllAsync<ItemTagLink>("SELECT item_id, tag_id FROM item_tags"));
+}
+
+// Adds the tags at the end of the list. A name that exists already, whatever
+// its case or accents, is left as it is rather than created twice.
+export function insertTags(newTags: (TagInput & { id: string })[]): Promise<void> {
+  return withDb(async (db) => {
+    await db.withTransactionAsync(() => insertTagRows(db, newTags));
+  });
+}
+
+async function insertTagRows(
+  db: SQLiteDatabase,
+  newTags: (TagInput & { id: string })[]
+): Promise<void> {
+  for (const tag of newTags) {
+    await db.runAsync(
+      `INSERT OR IGNORE INTO tags (id, name, name_key, color, icon, sort_order)
+       VALUES (?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM tags))`,
+      [tag.id, tag.name, tagKey(tag.name), sanitizeHex(tag.color, DEFAULT_TAG_COLOR), tag.icon]
+    );
+  }
+}
+
+export function updateTag(id: string, input: TagInput): Promise<void> {
+  return withDb(async (db) => {
+    await db.runAsync(
+      "UPDATE tags SET name = ?, name_key = ?, color = ?, icon = ?, updated_at = datetime('now') WHERE id = ?",
+      [input.name, tagKey(input.name), sanitizeHex(input.color, DEFAULT_TAG_COLOR), input.icon, id]
+    );
+  });
+}
+
+// The items keep everything else (the links go by cascade).
+export function deleteTag(id: string): Promise<void> {
+  return withDb(async (db) => {
+    await db.runAsync("DELETE FROM tags WHERE id = ?", [id]);
+  });
+}
+
+export function reorderTags(ids: string[]): Promise<void> {
+  return withDb(async (db) => {
+    await db.withTransactionAsync(async () => {
+      for (const [index, id] of ids.entries()) {
+        await db.runAsync(
+          "UPDATE tags SET sort_order = ?, updated_at = datetime('now') WHERE id = ?",
+          [index + 1, id]
+        );
+      }
+    });
+  });
+}
+
+// Puts tags on several items and takes others off, leaving the rest of their
+// tags alone. Resolves to what each item had before, for setItemsTags.
+export function changeItemsTags(
+  itemIds: string[],
+  addIds: string[],
+  removeIds: string[]
+): Promise<Map<string, string[]>> {
+  return withDb(async (db) => {
+    const before = new Map<string, string[]>();
+    await db.withTransactionAsync(async () => {
+      for (const itemId of itemIds) {
+        before.set(itemId, await tagIdsOf(db, itemId));
+        for (const tagId of removeIds) {
+          await db.runAsync("DELETE FROM item_tags WHERE item_id = ? AND tag_id = ?", [
+            itemId,
+            tagId,
+          ]);
+        }
+        await linkTags(db, itemId, addIds);
+        await touchItem(db, itemId);
+      }
+    });
+    return before;
+  });
+}
+
+// Gives each item exactly these tags. One deleted since is skipped.
+export function setItemsTags(tagIdsByItem: Map<string, string[]>): Promise<void> {
+  return withDb(async (db) => {
+    await db.withTransactionAsync(async () => {
+      for (const [itemId, tagIds] of tagIdsByItem) {
+        const exists = await db.getFirstAsync("SELECT 1 FROM items WHERE id = ?", [itemId]);
+        if (!exists) continue;
+        await db.runAsync("DELETE FROM item_tags WHERE item_id = ?", [itemId]);
+        await linkTags(db, itemId, tagIds);
+        await touchItem(db, itemId);
+      }
+    });
+  });
+}
+
+// Every item with just enough to find its name's prefix and its tags.
+export type ItemOutline = Pick<Item, "id" | "name" | "parent_id"> & {
+  grandparent_id: string | null;
+};
+
+export function listItemOutlines(): Promise<ItemOutline[]> {
+  return withDb((db) =>
+    db.getAllAsync<ItemOutline>(
+      `SELECT i.id, i.name, i.parent_id, p.parent_id as grandparent_id
+       FROM items i LEFT JOIN items p ON i.parent_id = p.id
+       ORDER BY i.name COLLATE NOCASE`
+    )
+  );
+}
+
+export type NameChange = { id: string; from: string; to: string; tagId: string };
+
+// The last names shortened, kept on the device so they can be put back later.
+// `linked`: the tag wasn't on the item before.
+type RenameUndo = { changes: (NameChange & { linked: boolean })[]; newTagIds: string[] };
+
+const RENAME_UNDO_KEY = "tagRenameUndo";
+
+// Turns name prefixes into tags ("FOOD: Riz" → "Riz" + Nourriture), creating
+// the tags that don't exist yet. An item renamed meanwhile is left alone.
+// Resolves to how many names changed.
+export function applyNameChanges(
+  changes: NameChange[],
+  newTags: (TagInput & { id: string })[]
+): Promise<number> {
+  return withDb(async (db) => {
+    const done: RenameUndo["changes"] = [];
+    await db.withTransactionAsync(async () => {
+      await insertTagRows(db, newTags);
+      for (const change of changes) {
+        const renamed = await db.runAsync(
+          "UPDATE items SET name = ?, updated_at = datetime('now') WHERE id = ? AND name = ?",
+          [change.to, change.id, change.from]
+        );
+        if (renamed.changes === 0) continue;
+        const linked = !(await tagIdsOf(db, change.id)).includes(change.tagId);
+        await linkTags(db, change.id, [change.tagId]);
+        done.push({ ...change, linked });
+      }
+      const undo: RenameUndo = { changes: done, newTagIds: newTags.map((tag) => tag.id) };
+      await db.runAsync("INSERT OR REPLACE INTO preferences (key, value) VALUES (?, ?)", [
+        RENAME_UNDO_KEY,
+        JSON.stringify(undo),
+      ]);
+    });
+    return done.length;
+  });
+}
+
+async function readRenameUndo(db: SQLiteDatabase): Promise<RenameUndo | null> {
+  const row = await db.getFirstAsync<{ value: string }>(
+    "SELECT value FROM preferences WHERE key = ?",
+    [RENAME_UNDO_KEY]
+  );
+  if (!row) return null;
+  try {
+    return JSON.parse(row.value) as RenameUndo;
+  } catch {
+    return null;
+  }
+}
+
+// How many names undoNameChanges would put back: those not edited since.
+export function countNameChangesToUndo(): Promise<number> {
+  return withDb(async (db) => {
+    const undo = await readRenameUndo(db);
+    if (!undo) return 0;
+    const rows = await db.getAllAsync<{ id: string; name: string }>("SELECT id, name FROM items");
+    const names = new Map(rows.map((r) => [r.id, r.name]));
+    return undo.changes.filter((change) => names.get(change.id) === change.to).length;
+  });
+}
+
+// Puts the old names back and takes off the tags that came with the change.
+export function undoNameChanges(): Promise<void> {
+  return withDb(async (db) => {
+    const undo = await readRenameUndo(db);
+    if (!undo) return;
+    await db.withTransactionAsync(async () => {
+      for (const change of undo.changes) {
+        const restored = await db.runAsync(
+          "UPDATE items SET name = ?, updated_at = datetime('now') WHERE id = ? AND name = ?",
+          [change.from, change.id, change.to]
+        );
+        if (restored.changes === 0 || !change.linked) continue;
+        await db.runAsync("DELETE FROM item_tags WHERE item_id = ? AND tag_id = ?", [
+          change.id,
+          change.tagId,
+        ]);
+      }
+      // A tag made only for this goes too, unless it is in use by now.
+      for (const tagId of undo.newTagIds) {
+        await db.runAsync(
+          "DELETE FROM tags WHERE id = ? AND NOT EXISTS (SELECT 1 FROM item_tags WHERE tag_id = ?)",
+          [tagId, tagId]
+        );
+      }
+      await db.runAsync("DELETE FROM preferences WHERE key = ?", [RENAME_UNDO_KEY]);
+    });
+  });
+}
+
 export function listLocations(): Promise<Location[]> {
   return withDb(async (db) => {
     const rows = await db.getAllAsync<Location & { outline: string }>(
@@ -1014,6 +1277,9 @@ export function getDataFingerprint(): Promise<DataFingerprint> {
       zones_at: string;
       items_at: string;
       wanted_at: string;
+      tag_count: number;
+      item_tag_count: number;
+      tags_at: string;
     }>(
       `SELECT
          (SELECT COUNT(*) FROM locations) AS location_count,
@@ -1023,7 +1289,10 @@ export function getDataFingerprint(): Promise<DataFingerprint> {
          (SELECT COALESCE(MAX(updated_at), '') FROM locations) AS locations_at,
          (SELECT COALESCE(MAX(updated_at), '') FROM zones) AS zones_at,
          (SELECT COALESCE(MAX(updated_at), '') FROM items) AS items_at,
-         (SELECT COALESCE(MAX(updated_at), '') FROM wanted_items) AS wanted_at`
+         (SELECT COALESCE(MAX(updated_at), '') FROM wanted_items) AS wanted_at,
+         (SELECT COUNT(*) FROM tags) AS tag_count,
+         (SELECT COUNT(*) FROM item_tags) AS item_tag_count,
+         (SELECT COALESCE(MAX(updated_at), '') FROM tags) AS tags_at`
     );
     if (!row) return { fingerprint: "", itemCount: 0 };
     const parts: (string | number)[] = [
@@ -1039,6 +1308,8 @@ export function getDataFingerprint(): Promise<DataFingerprint> {
     // existed — otherwise updating the app alone would look like a data change
     // and wake the backup reminder.
     if (row.wanted_count > 0) parts.push(row.wanted_count, row.wanted_at);
+    // Same for tags.
+    if (row.tag_count > 0) parts.push(row.tag_count, row.item_tag_count, row.tags_at);
     return {
       fingerprint: parts.join("|"),
       itemCount: row.item_count,
@@ -1054,8 +1325,15 @@ export type ExportedData = {
   items: unknown[];
   // Optional: backups made before the season kit existed don't have it.
   wantedItems?: unknown[];
+  // Optional too: missing from backups made before tags.
+  tags?: unknown[];
+  itemTags?: unknown[];
   preferences: unknown[];
 };
+
+// What only makes sense on this device, left out of backups: which location is
+// open, whether the tags were already offered, and the names to put back.
+const DEVICE_PREFERENCES = ["activeLocationId", TAG_SETUP_SEEN_KEY, RENAME_UNDO_KEY];
 
 export function exportAllData(appVersion: string): Promise<ExportedData> {
   return withDb(async (db) => {
@@ -1063,11 +1341,11 @@ export function exportAllData(appVersion: string): Promise<ExportedData> {
     const zones = await db.getAllAsync("SELECT * FROM zones ORDER BY sort_order");
     const items = await db.getAllAsync("SELECT * FROM items ORDER BY name");
     const wantedItems = await db.getAllAsync("SELECT * FROM wanted_items ORDER BY name");
-    // activeLocationId is which location this device happens to have open —
-    // session state, not a setting worth carrying into another device/backup.
+    const tags = await db.getAllAsync("SELECT * FROM tags ORDER BY sort_order");
+    const itemTags = await db.getAllAsync("SELECT item_id, tag_id FROM item_tags");
     const preferences = (
       await db.getAllAsync<{ key: string; value: string }>("SELECT * FROM preferences")
-    ).filter((p) => p.key !== "activeLocationId");
+    ).filter((p) => !DEVICE_PREFERENCES.includes(p.key));
     return {
       appVersion,
       exportedAt: new Date().toISOString(),
@@ -1075,6 +1353,8 @@ export function exportAllData(appVersion: string): Promise<ExportedData> {
       zones,
       items,
       wantedItems,
+      tags,
+      itemTags,
       preferences,
     };
   });
@@ -1085,13 +1365,17 @@ export function importAllData(
   rawZones: Record<string, unknown>[],
   rawItems: Record<string, unknown>[],
   rawPreferences: Record<string, unknown>[],
-  rawWantedItems: Record<string, unknown>[] = []
+  rawWantedItems: Record<string, unknown>[] = [],
+  rawTags: Record<string, unknown>[] = [],
+  rawItemTags: Record<string, unknown>[] = []
 ): Promise<void> {
   return withDb(async (db) => {
     await db.withTransactionAsync(async () => {
       // An older backup has no wanted list: importing it leaves an empty one,
       // the same "replace everything" rule as every other table.
       await db.runAsync("DELETE FROM wanted_items");
+      // Same for tags; their links go with them.
+      await db.runAsync("DELETE FROM tags");
       await db.runAsync("DELETE FROM items");
       await db.runAsync("DELETE FROM zones");
       await db.runAsync("DELETE FROM locations");
@@ -1100,7 +1384,8 @@ export function importAllData(
       // touching a setting simply omits that key. Without clearing first,
       // INSERT OR REPLACE below would leave the device's own stale value in
       // place instead of falling back to the default the backup implies.
-      await db.runAsync("DELETE FROM preferences");
+      // Only the offer to set tags up, made once per device, is kept.
+      await db.runAsync("DELETE FROM preferences WHERE key != ?", [TAG_SETUP_SEEN_KEY]);
 
       for (const location of rawLocations) {
         await db.runAsync(
@@ -1173,6 +1458,38 @@ export function importAllData(
         if (typeof parentId !== "string" || parentId === item.id) continue;
         if (zoneOfItem.get(parentId) !== item.zone_id) continue;
         await db.runAsync("UPDATE items SET parent_id = ? WHERE id = ?", [parentId, item.id as string]);
+      }
+
+      // Two tags with the same name (a file edited by hand) become one, and a
+      // link to something missing from the file is dropped.
+      const tagIdByKey = new Map<string, string>();
+      const importedTagId = new Map<string, string>();
+      for (const tag of rawTags) {
+        const name = (tag.name as string).trim();
+        const key = tagKey(name);
+        if (!key) continue;
+        const existing = tagIdByKey.get(key);
+        importedTagId.set(tag.id as string, existing ?? (tag.id as string));
+        if (existing) continue;
+        tagIdByKey.set(key, tag.id as string);
+        await db.runAsync(
+          "INSERT INTO tags (id, name, name_key, color, icon, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+          [
+            tag.id as string,
+            name,
+            key,
+            sanitizeHex(tag.color as string, DEFAULT_TAG_COLOR),
+            typeof tag.icon === "string" && tag.icon ? tag.icon : DEFAULT_TAG_ICON,
+            typeof tag.sort_order === "number" ? tag.sort_order : 0,
+            toSqliteTimestamp(tag.created_at),
+            toSqliteTimestamp(tag.updated_at),
+          ]
+        );
+      }
+      for (const link of rawItemTags) {
+        const tagId = importedTagId.get(link.tag_id as string);
+        if (!tagId || !zoneOfItem.has(link.item_id as string)) continue;
+        await linkTags(db, link.item_id as string, [tagId]);
       }
 
       for (const wanted of rawWantedItems) {

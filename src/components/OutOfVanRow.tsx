@@ -16,9 +16,11 @@ import Animated, {
 import { IconButton, List } from "react-native-paper";
 import { useTranslation } from "react-i18next";
 import { useAppTheme } from "../theme/useAppTheme";
+import { Tag } from "../db/database";
 import { OutOfVanItem, parentPath } from "../db/repository";
 import { seasonIconName, seasonIconColor } from "./seasonIcon";
 import { triggerHaptic } from "../utils/haptics";
+import { titleWithTags } from "./TagDisc";
 
 const ACTION_WIDTH = 64;
 
@@ -58,6 +60,8 @@ function SwipeActionButton({
 
 type Props = {
   item: OutOfVanItem;
+  // Those of the groups it is in included: the row shows up without them.
+  tags: Tag[];
   isGlobalView: boolean;
   // Things taken out together with it (stored inside it).
   contentCount: number;
@@ -72,6 +76,7 @@ type Props = {
 // exit/layout animation wrappers too.
 function OutOfVanRowInner({
   item,
+  tags,
   isGlobalView,
   contentCount,
   onPutBack,
@@ -105,7 +110,7 @@ function OutOfVanRowInner({
         )}
       >
         <List.Item
-          title={item.name}
+          title={titleWithTags(item.name, tags)}
           description={[
             `📍 ${isGlobalView ? `${item.location_name} • ` : ""}${[item.zone_name, ...parentPath(item)].join(" › ")}`,
             contentCount > 0 ? t("out.content_count", { count: contentCount }) : null,

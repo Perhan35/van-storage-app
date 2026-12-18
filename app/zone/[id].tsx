@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import {
+  BackHandler,
   View,
   StyleSheet,
   FlatList,
@@ -8,9 +9,10 @@ import {
 } from "react-native";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 import Animated, { LinearTransition } from "react-native-reanimated";
-import { useLocalSearchParams, useRouter, useNavigation } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter, useNavigation } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
+  Button,
   Text,
   IconButton,
   Divider,
@@ -27,7 +29,9 @@ import { EditItemSheet } from "../../src/components/sheets/EditItemSheet";
 import { ItemFormValues, ItemSheet } from "../../src/components/sheets/ItemSheet";
 import { MoveToSheet, StoreInSheet } from "../../src/components/sheets/PickPlaceSheets";
 import { QuantitySheet } from "../../src/components/sheets/QuantitySheet";
+import { TagItemsSheet } from "../../src/components/sheets/TagItemsSheet";
 import { ZoneFormValues, ZoneSheet } from "../../src/components/sheets/ZoneSheet";
+import { BigButton } from "../../src/components/sheets/base/SheetUI";
 import { askConfirm, showToast } from "../../src/components/sheets/base/overlayStore";
 import { ItemRow } from "../../src/components/ItemRow";
 import { plusIcon, tagFabStyle } from "../../src/components/AddFab";
@@ -44,6 +48,7 @@ import {
 } from "../../src/utils/itemTree";
 import { shopReason, shopReasonText } from "../../src/utils/shopping";
 import { askItemDeletion, runItemDeletion } from "../../src/utils/itemDeletion";
+import { EMPTY_TAGS } from "../../src/utils/tags";
 import { loadExpandedItemIds, saveExpandedItemIds } from "../../src/utils/expandedItems";
 
 // How long a freshly-checked item stays put before sliding to the bottom.
@@ -81,6 +86,7 @@ const BACK_BUTTON_WIDTH = 80;
 const HEADER_ICON_WIDTH = 44; // split + pencil, size 20
 const RESET_ICON_WIDTH = 48; // reset checklist, default size
 const HEADER_TRAILING_INSET = 12;
+const DONE_BUTTON_WIDTH = 130; // "Terminé", while ticking items
 
 export default function ZoneDetailScreen() {
   const { id, highlightItemId } = useLocalSearchParams<{ id: string; highlightItemId?: string }>();
@@ -106,6 +112,7 @@ export default function ZoneDetailScreen() {
   const deleteZone = useAppStore((s) => s.deleteZone);
   const splitZone = useAppStore((s) => s.splitZone);
   const zoneColorFullScreen = useAppStore((s) => s.zoneColorFullScreen);
+  const itemTags = useAppStore((s) => s.itemTags);
 
   const [items, setItems] = useState<Item[]>([]);
   const [addItemVisible, setAddItemVisible] = useState(false);
@@ -123,6 +130,9 @@ export default function ZoneDetailScreen() {
   const [menu, setMenu] = useState<{ item: Item; x: number; y: number } | null>(null);
   const [movingItem, setMovingItem] = useState<Item | null>(null);
   const [zoneEditVisible, setZoneEditVisible] = useState(false);
+  // Items ticked to be tagged together, null outside of that mode.
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string> | null>(null);
+  const [tagItemsVisible, setTagItemsVisible] = useState(false);
   const swipeableRefs = useRef<Map<string, SwipeableMethods>>(new Map());
   // Items just checked linger in place (checked + struck through) for a beat
   // before sliding into the "Completed" section — these are the ids waiting
@@ -342,6 +352,21 @@ export default function ZoneDetailScreen() {
   const itemsCount = items.length;
   const hasChecked = !!zone?.checklist && items.some((i) => i.checked);
 
+  const selecting = selectedIds !== null;
+  const selectedCount = selectedIds?.size ?? 0;
+
+  // Android's back button leaves the ticking first, then the screen.
+  useFocusEffect(
+    useCallback(() => {
+      if (!selecting) return;
+      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        setSelectedIds(null);
+        return true;
+      });
+      return () => sub.remove();
+    }, [selecting])
+  );
+
   useEffect(() => {
     if (!zone) return;
     navigation.setOptions({
@@ -374,8 +399,9 @@ export default function ZoneDetailScreen() {
               width:
                 windowWidth -
                 BACK_BUTTON_WIDTH -
-                2 * HEADER_ICON_WIDTH -
-                (hasChecked ? RESET_ICON_WIDTH : 0) -
+                (selecting
+                  ? DONE_BUTTON_WIDTH
+                  : 2 * HEADER_ICON_WIDTH + (hasChecked ? RESET_ICON_WIDTH : 0)) -
                 HEADER_TRAILING_INSET,
             },
           ]}
@@ -388,14 +414,24 @@ export default function ZoneDetailScreen() {
             {zone.name}
           </Text>
           <Text variant="bodySmall" style={{ color: zoneHeaderTint }}>
-            {t(
-              itemsCount === 1 ? "map.objects_count_one" : "map.objects_count_other",
-              { count: itemsCount }
-            )}
+            {selecting
+              ? t("tags.selected", { count: selectedCount })
+              : t(itemsCount === 1 ? "map.objects_count_one" : "map.objects_count_other", {
+                  count: itemsCount,
+                })}
           </Text>
         </View>
       ),
-      headerRight: () => (
+      headerRight: () =>
+        selecting ? (
+          <Button
+            textColor={zoneHeaderTint}
+            labelStyle={styles.doneLabel}
+            onPress={() => setSelectedIds(null)}
+          >
+            {t("tags.select_done")}
+          </Button>
+        ) : (
         <View style={styles.headerActions}>
           {hasChecked && (
             <IconButton
@@ -426,6 +462,8 @@ export default function ZoneDetailScreen() {
     zone,
     itemsCount,
     hasChecked,
+    selecting,
+    selectedCount,
     navigation,
     palette,
     windowWidth,
@@ -589,6 +627,14 @@ export default function ZoneDetailScreen() {
     setEditingItem(item);
   }, []);
 
+  const handleToggleSelected = useCallback((item: Item) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(item.id)) next.add(item.id);
+      return next;
+    });
+  }, []);
+
   const handleOpenItemMenu = useCallback((item: Item, x: number, y: number) => {
     setMenu({ item, x, y });
   }, []);
@@ -690,6 +736,10 @@ export default function ZoneDetailScreen() {
           return (
             <ItemRow
               item={item.item}
+              tags={itemTags.get(item.id) ?? EMPTY_TAGS}
+              selecting={selecting}
+              selected={!!selectedIds?.has(item.id)}
+              onToggleSelected={handleToggleSelected}
               depth={item.depth}
               contentCount={item.contentCount}
               expanded={item.expanded}
@@ -794,6 +844,11 @@ export default function ZoneDetailScreen() {
                   onPress: () => handleToggleToBuy(menu.item),
                 },
                 {
+                  icon: "check-circle-outline",
+                  label: t("tags.select"),
+                  onPress: () => setSelectedIds(new Set([menu.item.id])),
+                },
+                {
                   icon: "delete-outline",
                   label: t("zone.delete"),
                   tone: "danger",
@@ -811,6 +866,7 @@ export default function ZoneDetailScreen() {
           the screen background. It therefore borrows the header's derived
           tint for the "+" glyph. */}
       <FAB
+        visible={!selecting}
         icon={plusIcon}
         color={zoneHeaderTint}
         style={[
@@ -828,6 +884,29 @@ export default function ZoneDetailScreen() {
         onPress={() => openAddItem(null)}
         accessibilityLabel={t("zone.add_item")}
       />
+
+      {selecting && (
+        <View
+          style={[
+            styles.selectionBar,
+            {
+              backgroundColor: palette.sheetBackground,
+              borderTopColor: palette.sheetLine,
+              paddingBottom: insets.bottom + 12,
+            },
+          ]}
+        >
+          <BigButton
+            label={
+              selectedCount === 0
+                ? t("tags.select_hint")
+                : t("tags.tag_items", { count: selectedCount })
+            }
+            disabled={selectedCount === 0}
+            onPress={() => setTagItemsVisible(true)}
+          />
+        </View>
+      )}
 
       <ItemSheet
         open={addItemVisible}
@@ -853,6 +932,13 @@ export default function ZoneDetailScreen() {
         onChangeQuantity={handleChangeQuantity}
         onToggleToBuy={handleToggleToBuy}
         onClose={() => setQuantityItemId(null)}
+      />
+
+      <TagItemsSheet
+        open={tagItemsVisible}
+        items={items.filter((item) => selectedIds?.has(item.id))}
+        onClose={() => setTagItemsVisible(false)}
+        onDone={() => setSelectedIds(null)}
       />
 
       <ZoneSheet
@@ -891,6 +977,16 @@ const styles = StyleSheet.create({
   },
   headerTitleContainer: { alignItems: "flex-start" },
   headerActions: { flexDirection: "row", alignItems: "center" },
+  doneLabel: { fontSize: 17, fontWeight: "600" },
+  selectionBar: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
   listContent: { paddingBottom: 120 },
   completedHeader: { paddingHorizontal: 16, paddingTop: 20, paddingBottom: 6 },
   fab: {

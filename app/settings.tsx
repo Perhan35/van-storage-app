@@ -101,6 +101,8 @@ export default function SettingsScreen() {
   }));
   const loadZones = useAppStore((s) => s.loadZones);
   const reloadLocations = useAppStore((s) => s.reloadLocations);
+  const tagCount = useAppStore((s) => s.tags.length);
+  const reloadTags = useAppStore((s) => s.reloadTags);
   const setActiveLocation = useAppStore((s) => s.setActiveLocation);
   const showTutorial = useAppStore((s) => s.showTutorial);
   const themeMode = useAppStore((s) => s.themeMode);
@@ -306,10 +308,20 @@ export default function SettingsScreen() {
     rawItems: Record<string, unknown>[],
     rawPreferences: Record<string, unknown>[],
     rawWantedItems: Record<string, unknown>[],
+    rawTags: Record<string, unknown>[],
+    rawItemTags: Record<string, unknown>[],
     done: { title: string; message: string; recordAsBackedUp: boolean }
   ): Promise<boolean> => {
     try {
-      await importAllData(rawLocations, rawZones, rawItems, rawPreferences, rawWantedItems);
+      await importAllData(
+        rawLocations,
+        rawZones,
+        rawItems,
+        rawPreferences,
+        rawWantedItems,
+        rawTags,
+        rawItemTags
+      );
     } catch (e) {
       Alert.alert(t("settings.error"), t("settings.import_error") + " " + (e as Error).message);
       return false;
@@ -324,6 +336,7 @@ export default function SettingsScreen() {
     };
 
     await step(reloadLocations);
+    await step(reloadTags);
     // The previously active location may not exist in the imported data
     // (it was replaced wholesale) — fall back to the first location so
     // the map isn't left pointed at a location_id that no longer exists.
@@ -397,6 +410,9 @@ export default function SettingsScreen() {
           data.preferences as Record<string, unknown>[],
           // Snapshots taken before the season kit existed have no wanted list.
           Array.isArray(data.wantedItems) ? (data.wantedItems as Record<string, unknown>[]) : [],
+          // Nor those taken before tags have any.
+          Array.isArray(data.tags) ? (data.tags as Record<string, unknown>[]) : [],
+          Array.isArray(data.itemTags) ? (data.itemTags as Record<string, unknown>[]) : [],
           {
             title: t("settings.undo_import_success_title"),
             message: t("settings.undo_import_success"),
@@ -430,6 +446,8 @@ export default function SettingsScreen() {
       zones?: unknown[];
       items?: unknown[];
       wantedItems?: unknown[];
+      tags?: unknown[];
+      itemTags?: unknown[];
       preferences?: unknown[];
     };
     try {
@@ -489,6 +507,16 @@ export default function SettingsScreen() {
     const isValidWantedItem = (w: Record<string, unknown>) =>
       typeof w.id === "string" && typeof w.name === "string";
 
+    // Nor those made before tags have any.
+    const rawTags = Array.isArray(data.tags) ? (data.tags as Record<string, unknown>[]) : [];
+    const isValidTag = (tag: Record<string, unknown>) =>
+      typeof tag.id === "string" && typeof tag.name === "string";
+    const rawItemTags = Array.isArray(data.itemTags)
+      ? (data.itemTags as Record<string, unknown>[])
+      : [];
+    const isValidItemTag = (link: Record<string, unknown>) =>
+      typeof link.item_id === "string" && typeof link.tag_id === "string";
+
     const isValidLocation = (l: Record<string, unknown>) => {
       if (typeof l.id !== "string" || typeof l.name !== "string" || typeof l.outline !== "string") {
         return false;
@@ -504,6 +532,8 @@ export default function SettingsScreen() {
       !rawZones.every(isValidZone) ||
       !rawItems.every(isValidItem) ||
       !rawWantedItems.every(isValidWantedItem) ||
+      !rawTags.every(isValidTag) ||
+      !rawItemTags.every(isValidItemTag) ||
       !rawPreferences.every(isValidPreference)
     ) {
       Alert.alert(t("settings.error"), t("settings.import_invalid_format"));
@@ -581,7 +611,7 @@ export default function SettingsScreen() {
         Alert.alert(t("settings.error"), t("settings.import_snapshot_error") + " " + (e as Error).message);
         return;
       }
-      const ok = await applyImport(rawLocations, rawZones, rawItems, rawPreferences, rawWantedItems, {
+      const ok = await applyImport(rawLocations, rawZones, rawItems, rawPreferences, rawWantedItems, rawTags, rawItemTags, {
         title: t("settings.import_success_title"),
         message: t("settings.import_success"),
         recordAsBackedUp: true,
@@ -772,6 +802,22 @@ export default function SettingsScreen() {
             // The preview shows a location, which has no settings button.
             icons={headerIconChoices.filter(({ key }) => key !== "settings")}
             pinned={pinnedHeaderIcons}
+          />
+        </View>
+        <Divider />
+        <View style={styles.section}>
+          <Text variant="titleMedium" style={styles.sectionTitle}>
+            {t("tags.title")}
+          </Text>
+          <Text variant="bodySmall" style={[styles.description, { color: palette.onSurfaceVariant }]}>
+            {t("tags.settings_desc")}
+          </Text>
+          <SettingsShortcutCard
+            icon="tag-multiple-outline"
+            accent={palette.kitAction}
+            title={t("tags.yours")}
+            subtitle={t(tagCount > 0 ? "tags.count" : "tags.start", { count: tagCount })}
+            onPress={() => router.push("/tags")}
           />
         </View>
         <Divider />

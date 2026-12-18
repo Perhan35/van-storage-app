@@ -14,6 +14,8 @@ import { FulfillWantedSheet } from "../src/components/sheets/FulfillWantedSheet"
 import { WantedFormValues, WantedItemSheet } from "../src/components/sheets/WantedItemSheet";
 import { showToast } from "../src/components/sheets/base/overlayStore";
 import { showDeleted } from "../src/utils/itemDeletion";
+import { groupByFirstTag } from "../src/utils/tags";
+import { TagDisc } from "../src/components/TagDisc";
 
 const reasonOf = (item: ShoppingItem) =>
   shopReason(
@@ -30,6 +32,7 @@ export default function ShoppingScreen() {
   const insets = useSafeAreaInsets();
   const locations = useAppStore((s) => s.locations);
   const seasonMode = useAppStore((s) => s.seasonMode);
+  const itemTags = useAppStore((s) => s.itemTags);
   // Frozen at mount, like the season kit: opened from a location, the list
   // covers that location only; opened from the overview, every location.
   const [scopeLocationId] = useState(() => {
@@ -76,8 +79,13 @@ export default function ShoppingScreen() {
       if (block) block.items.push(item);
       else byLocation.set(item.location_id, { name: item.location_name, items: [item] });
     }
-    return [...byLocation.entries()].map(([id, block]) => ({ id, ...block }));
-  }, [data]);
+    return [...byLocation.entries()].map(([id, block]) => ({
+      id,
+      ...block,
+      // By type, the way a shop is laid out.
+      groups: groupByFirstTag(block.items, itemTags),
+    }));
+  }, [data, itemTags]);
   const showLocationNames = scopeLocationId === null && locations.length > 1;
 
   const run = async (fn: () => Promise<void>) => {
@@ -200,17 +208,32 @@ export default function ShoppingScreen() {
                 ? t("shop.section_rebuy_named", { name: block.name, count: block.items.length })
                 : t("shop.section_rebuy", { count: block.items.length })
             )}
-            {block.items.map((item) => {
-              const reason = reasonOf(item);
-              const text = reason && shopReasonText(reason, item.quantity);
-              return row(
-                item.id,
-                item.name,
-                text ? `${t(text.key, { count: text.count })} · ${item.zone_name}` : item.zone_name,
-                () => setBuying(item),
-                () => openItem(item)
-              );
-            })}
+            {block.groups.map(({ tag, items }) => (
+              <View key={tag?.id ?? "none"}>
+                {/* Nothing tagged: one plain list, as before tags. */}
+                {(tag || block.groups.length > 1) && (
+                  <View style={styles.tagTitle}>
+                    {tag && <TagDisc tag={tag} size={24} />}
+                    <Text variant="labelLarge" style={{ color: palette.onSurfaceVariant }}>
+                      {`${tag ? tag.name : t("tags.none")} (${items.length})`}
+                    </Text>
+                  </View>
+                )}
+                {items.map((item) => {
+                  const reason = reasonOf(item);
+                  const text = reason && shopReasonText(reason, item.quantity);
+                  return row(
+                    item.id,
+                    item.name,
+                    text
+                      ? `${t(text.key, { count: text.count })} · ${item.zone_name}`
+                      : item.zone_name,
+                    () => setBuying(item),
+                    () => openItem(item)
+                  );
+                })}
+              </View>
+            ))}
           </View>
         ))}
 
@@ -269,6 +292,14 @@ export default function ShoppingScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   sectionTitle: { paddingHorizontal: 16, paddingTop: 20, paddingBottom: 8 },
+  tagTitle: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 8,
+  },
   row: { paddingRight: 4 },
   details: { margin: 0, alignSelf: "center" },
   add: { marginTop: 20 },

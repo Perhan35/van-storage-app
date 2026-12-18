@@ -44,6 +44,27 @@ export const MIGRATIONS = [
     created_at TEXT DEFAULT (datetime('now')),
     updated_at TEXT DEFAULT (datetime('now'))
   );`,
+  // What kind of thing an item is (food, tools…), shared by every location.
+  // name_key is the name without case or accents (see tagKey), so "Hygiène"
+  // and "hygiene" can't both exist.
+  `CREATE TABLE IF NOT EXISTS tags (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    name_key TEXT NOT NULL UNIQUE,
+    color TEXT NOT NULL,
+    icon TEXT NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT DEFAULT (datetime('now')),
+    updated_at TEXT DEFAULT (datetime('now'))
+  );`,
+  // Only the tags put on an item itself: those of the group it is stored in
+  // are worked out when needed (see allTagsOf).
+  `CREATE TABLE IF NOT EXISTS item_tags (
+    item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    tag_id TEXT NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+    PRIMARY KEY (item_id, tag_id)
+  );`,
+  `CREATE INDEX IF NOT EXISTS idx_item_tags_tag ON item_tags(tag_id);`,
 ];
 
 // Column additions handled separately via PRAGMA table_info checks, since

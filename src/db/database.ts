@@ -289,6 +289,16 @@ export type Item = {
   to_buy: number;
 };
 
+export type Tag = {
+  id: string;
+  name: string;
+  // The name without case or accents (see tagKey).
+  name_key: string;
+  color: string;
+  icon: string;
+  sort_order: number;
+};
+
 // What the add and edit forms let the user fill in.
 export type ItemInput = {
   name: string;
@@ -298,6 +308,8 @@ export type ItemInput = {
   reminderDays: number;
   quantity: number;
   minQuantity: number | null;
+  // The tags put on the item itself, not those of the group it is in.
+  tagIds: string[];
 };
 
 export type ZoneWithCount = Zone & { item_count: number };

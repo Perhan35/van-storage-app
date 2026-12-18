@@ -54,9 +54,10 @@ type Props = {
   onClose: () => void;
   title: string;
   ref?: React.Ref<AppSheetHandle>;
-  // "cancel" for a form, "close" when there is nothing to save, "none" when
+  // "cancel" for a form, "close" when there is nothing to save, "later" for an
+  // offer that can wait, "none" when
   // the sheet's own buttons are the ways out.
-  leave?: "cancel" | "close" | "none";
+  leave?: "cancel" | "close" | "later" | "none";
   // The large button pinned at the bottom.
   primary?: { label: string; onPress: () => void; disabled?: boolean };
   // Unsaved changes. Without it the sheet always closes at once.
@@ -276,7 +277,9 @@ export function AppSheet({
           />
         ) : leave === "none" ? null : (
           <LinkButton
-            label={leave === "close" ? t("expiration.close") : t("map.cancel")}
+            label={t(
+              leave === "close" ? "expiration.close" : leave === "later" ? "tags.later" : "map.cancel"
+            )}
             onPress={requestClose}
           />
         )}
