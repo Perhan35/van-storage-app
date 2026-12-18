@@ -161,6 +161,32 @@ function ItemRowInner({
   // read as all of them, and doesn't say how many are left in the van.
   const outPieces = showsOutPieces(item);
 
+  const seasonIcon = seasonIconName(item.season);
+  const rawExpirationStatus = item.expiration_date
+    ? getExpirationStatus(item.expiration_date, item.reminder_days)
+    : null;
+  // Only surface the calendar icon when the item is actually at
+  // risk (expired or expiring soon) — an up-to-date expiration
+  // date doesn't need a persistent icon on the row.
+  const expirationStatus = rawExpirationStatus === "ok" ? null : rawExpirationStatus;
+  // Most urgent first: expiring/expired is on top so it stands out.
+  const statusIcons: { icon: string; color: string }[] = [];
+  if (expirationStatus) {
+    statusIcons.push({
+      icon: expirationIconName(expirationStatus),
+      color: expirationIconColor(expirationStatus, palette),
+    });
+  }
+  if (item.out_of_van) statusIcons.push({ icon: "export", color: palette.danger });
+  if (seasonIcon) {
+    statusIcons.push({
+      icon: seasonIcon,
+      color: seasonIconColor(item.season) ?? palette.onSurfaceVariant,
+    });
+  }
+  const hasIcons = statusIcons.length > 0;
+  const hasLeft = zoneChecklist || hasIcons || selecting;
+
   const titleStyle = [
     contentCount > 0 && styles.groupTitle,
     !!item.checked && {
@@ -266,19 +292,11 @@ function ItemRowInner({
               }}
               accessibilityState={selecting ? { selected } : undefined}
               titleStyle={titleStyle}
+              contentStyle={hasLeft ? styles.contentTight : undefined}
               left={(props) => {
-                const seasonIcon = seasonIconName(item.season);
-                const rawExpirationStatus = item.expiration_date
-                  ? getExpirationStatus(item.expiration_date, item.reminder_days)
-                  : null;
-                // Only surface the calendar icon when the item is actually at
-                // risk (expired or expiring soon) — an up-to-date expiration
-                // date doesn't need a persistent icon on the row.
-                const expirationStatus = rawExpirationStatus === "ok" ? null : rawExpirationStatus;
-                const hasIcons = !!item.out_of_van || !!seasonIcon || !!expirationStatus;
-                if (!zoneChecklist && !hasIcons && !selecting) return null;
+                if (!hasLeft) return null;
                 return (
-                  <View style={[styles.itemLeft, props.style]}>
+                  <View style={[styles.itemLeft, props.style, styles.itemLeftTight]}>
                     {selecting && (
                       <Icon
                         source={selected ? "check-circle" : "circle-outline"}
@@ -289,15 +307,17 @@ function ItemRowInner({
                     {!!zoneChecklist && !selecting && (
                       <AnimatedCheckbox checked={!!item.checked} onPress={() => onToggleChecked(item)} />
                     )}
-                    {!!item.out_of_van && <List.Icon icon="export" color={palette.danger} />}
-                    {!!seasonIcon && (
-                      <List.Icon icon={seasonIcon} color={seasonIconColor(item.season)} />
+                    {statusIcons.length === 1 && (
+                      <List.Icon icon={statusIcons[0].icon} color={statusIcons[0].color} />
                     )}
-                    {!!expirationStatus && (
-                      <List.Icon
-                        icon={expirationIconName(expirationStatus)}
-                        color={expirationIconColor(expirationStatus, palette)}
-                      />
+                    {/* Two or more (out, season, expiring) go one under the
+                        other, so the title keeps the width. */}
+                    {statusIcons.length > 1 && (
+                      <View style={styles.iconColumn}>
+                        {statusIcons.map((s) => (
+                          <Icon key={s.icon} source={s.icon} size={22} color={s.color} />
+                        ))}
+                      </View>
                     )}
                   </View>
                 );
@@ -396,6 +416,11 @@ export const ItemRow = React.memo(ItemRowInner);
 
 const styles = StyleSheet.create({
   itemLeft: { flexDirection: "row", alignItems: "center" },
+  // Less margin than Paper's 16 on both sides of the left slot, so titles get more width.
+  itemLeftTight: { marginLeft: 10 },
+  contentTight: { paddingLeft: 10 },
+  // Same width as a single List.Icon, so titles stay aligned.
+  iconColumn: { width: 24, alignItems: "center", gap: 2 },
   // Paper's MD3 List.Item reserves 24px on the right, and IconButton adds its
   // own 6px margin — together they pushed the ⋮ well inside the row. Trim both
   // so the ⋮ sits near the right edge (keeping IconButton's vertical margin so
