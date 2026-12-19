@@ -16,13 +16,18 @@ export const LOANS_SUPPORTED: boolean = true;
 export const randomBytes = (length: number): Uint8Array => getRandomBytes(length);
 
 const SERVICE = "8d0f6a10-3c5e-4b7a-9d21-5a6e0c7b1f01";
-// The waiting phone's answers. Written to once, to open a conversation.
+// The waiting phone's answers. Never written to by the other phone: the library
+// sends whatever is written to a characteristic that notifies straight back,
+// which would land in the middle of the answers.
 const ANSWERS = "8d0f6a11-3c5e-4b7a-9d21-5a6e0c7b1f01";
 const DATA = "8d0f6a12-3c5e-4b7a-9d21-5a6e0c7b1f01";
 // Who is waiting, for whom. Read without opening a conversation.
 const INFO = "8d0f6a13-3c5e-4b7a-9d21-5a6e0c7b1f01";
+// Written to once, to open a conversation.
+const OPEN = "8d0f6a14-3c5e-4b7a-9d21-5a6e0c7b1f01";
 
-const INFO_VERSION = 1;
+// 2: conversations are opened on OPEN. Version 1 never worked between phones.
+const INFO_VERSION = 2;
 // Answers are a few dozen bytes: pieces this size go through whatever the two
 // phones have negotiated.
 const ANSWER_PIECE = 20;
@@ -30,6 +35,8 @@ const ANSWER_PIECE = 20;
 const DATA_BLOCK = 4096;
 const STEP_MS = 10000;
 const CONNECT_MS = 15000;
+// Time left to Android to publish the services. See publishedServices.
+const PUBLISH_MS = 1000;
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -84,6 +91,20 @@ function unpackInfo(bytes: Uint8Array): Waiting | null {
 
 // --- The phone that waits ---
 
+// Android publishes services in the background, and the library doesn't say when
+// that is done. Asked to advertise before, it closes its server and opens
+// another one. Android then keeps a trace of the closed one, under the same
+// handles, and hands it every request: the phone is visible but never answers,
+// until its Bluetooth is restarted. So nothing may touch the services while they
+// are being published, not even the next call to waitVisibly.
+let servicesSetAt = 0;
+async function publishedServices(): Promise<void> {
+  if (Platform.OS !== "android") return;
+  // A clock set back must not make this wait forever.
+  const left = Math.min(servicesSetAt + PUBLISH_MS - Date.now(), PUBLISH_MS);
+  if (left > 0) await wait(left);
+}
+
 // Visible until the function it returns is called. `onLink` is given each
 // conversation another phone opens; a new one ends the one before.
 export function waitVisibly(
@@ -91,6 +112,7 @@ export function waitVisibly(
   onLink: (link: LoanLink) => void,
   onError: (e: LoanError) => void
 ): () => void {
+  let stopped = false;
   let current: { central: string; inbox: Inbox } | null = null;
   const drop = () => {
     current?.inbox.fail(new LoanError("disconnected"));
@@ -123,7 +145,7 @@ export function waitVisibly(
 
   const subscriptions = [
     BLE.addEventListener("peripheralWriteRequest", (e) => {
-      if (same(e.characteristicUUID, ANSWERS)) openLink(e.centralId);
+      if (same(e.characteristicUUID, OPEN)) openLink(e.centralId);
       else if (same(e.characteristicUUID, DATA) && current?.central === e.centralId) {
         current.inbox.push(BLE.hexToBytes(e.value));
       }
@@ -136,7 +158,9 @@ export function waitVisibly(
     ),
   ];
 
-  try {
+  const start = async () => {
+    await publishedServices();
+    if (stopped) return;
     BLE.setServices([
       {
         uuid: SERVICE,
@@ -147,18 +171,24 @@ export function waitVisibly(
             permissions: ["read"],
             value: BLE.bytesToHex(packInfo(waiting)),
           },
-          { uuid: ANSWERS, properties: ["write", "notify"], permissions: ["write"] },
+          { uuid: ANSWERS, properties: ["notify"], permissions: [] },
+          { uuid: OPEN, properties: ["write"], permissions: ["write"] },
           { uuid: DATA, properties: ["write", "writeWithoutResponse"], permissions: ["write"] },
         ],
       },
     ]);
+    servicesSetAt = Date.now();
+    await publishedServices();
+    if (stopped) return;
     // Never a localName: on Android it renames the phone's Bluetooth itself.
     BLE.startAdvertising({ serviceUUIDs: [SERVICE] });
-  } catch (e) {
-    onError(new LoanError("failed", String(e)));
-  }
+  };
+  start().catch((e) => {
+    if (!stopped) onError(new LoanError("failed", String(e)));
+  });
 
   return () => {
+    stopped = true;
     subscriptions.forEach((off) => off());
     drop();
     BLE.stopAdvertising();
@@ -261,7 +291,7 @@ export async function connectTo(id: string): Promise<LoanLink> {
     await openDevice(id);
     await within(BLE.subscribeToCharacteristic(id, SERVICE, ANSWERS), STEP_MS);
     await within(
-      BLE.writeCharacteristicBytes(id, SERVICE, ANSWERS, new Uint8Array([1]), "write"),
+      BLE.writeCharacteristicBytes(id, SERVICE, OPEN, new Uint8Array([1]), "write"),
       STEP_MS
     );
   } catch (e) {

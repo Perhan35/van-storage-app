@@ -2,10 +2,10 @@
 
 Lend any location (van, house, garage, cellar…) to someone nearby: their phone gets a
 copy they can edit, and hands the changes back when they return it.
-**Status: built, never run over real Bluetooth.** The whole flow was checked between two
-browsers with a stand-in for the radio. What is left is in [section 8](#8-next-steps).
+**Status: lending works over real Bluetooth on the iPhone, both ways. Android is fixed but not
+tried again, and returning was never tried.** What is left is in [section 8](#8-next-steps).
 
-_Written 2026-12-16, rewritten 2026-12-18 (codebase at `b1bc400`, v0.10.1). The 18
+_Written 2026-12-16, rewritten 2026-12-18 (codebase at `b1bc400`, v0.10.1), Bluetooth fixes 2026-12-19. The 18
 December decisions replace the earlier design; see [section 7](#7-dropped-from-the-first-design)._
 
 ---
@@ -51,7 +51,7 @@ Screens are in [src/components/loans/](../../src/components/loans/).
 ## 3. Transport: Bluetooth Low Energy
 
 The payload is small: a real location with 30 zones and 646 items is about 11 KB once
-compressed, notes included. A few seconds over BLE is expected but **not measured**.
+compressed, notes included. Measured from an iPhone 15 to a Mac: 2.5 seconds for 646 items.
 
 | Option | iPhone ↔ Android | Verdict |
 |---|---|---|
@@ -75,6 +75,12 @@ in a browser.
   ChaCha20-Poly1305 and numbered.
 - **Cuts.** A message that stops arriving for 8 seconds ends the exchange. Sent again, a
   loan replaces the first copy.
+- **Nothing is written to a characteristic that notifies.** The library sends it straight
+  back, in the middle of the answers. Conversations are opened on a characteristic of their own.
+- **Android is given a second between publishing the services and advertising.** Asked earlier,
+  the library closes its server and opens another. Android keeps a trace of the closed one and
+  hands it every request: the phone is visible but never answers. That trace outlives the app:
+  only restarting Bluetooth on that phone clears it.
 - **Foreground only.** [withForegroundBluetoothOnly.js](../../plugins/withForegroundBluetoothOnly.js)
   removes the background service the library adds on Android. The screen is kept on.
 - Both apps must be rebuilt. Bluetooth permission on both phones; Android 11 and older also
@@ -141,6 +147,10 @@ and the stop button.
 - [x] [Mockup](https://claude.ai/artifact/KGiAuYhTZDY3tYgg1ViTi7) approved (2026-12-18).
 - [x] Transport, encryption, storage, merge and screens. The separate Bluetooth test app was
       skipped: the real app is the test.
-- [ ] Two phones, iPhone ↔ Android, in both directions: lend, cut halfway, return. Time it.
-- [ ] Android build (none made yet with the Bluetooth library).
+- [x] First try on two phones (2026-12-19): failed both ways. Two causes, both fixed, see
+      [section 3](#3-transport-bluetooth-low-energy).
+- [x] iPhone with a Mac as the other phone, running the app's own lending code: lends and
+      borrows.
+- [ ] New Android build. Restart the phone once after installing it.
+- [ ] Two phones, iPhone ↔ Android, in both directions: lend, cut halfway, return.
 - [ ] Move this file out of `TODO/` once it has worked on two phones.
