@@ -435,22 +435,21 @@ truth: the app displays it in Settings, and CI reads the same field to name the 
 the Android `versionCode`.
 
 ```bash
-# 1. Bump the version (keep app.json and package.json in sync)
-#    "version" in app.json:      2.1.5 → 2.1.6
-#    "version" in package.json:  2.1.5 → 2.1.6
-npm i #update package-lock.json
+# Run from the repo root, on main. Replace 0.x.x with the new version.
 
-# 2. Commit and push
-git add app.json package.json
-git commit -m "chore: bump version to 2.1.6"
-git push
+# 1. Bump the version (package.json + package-lock.json, then app.json)
+npm version 0.x.x --no-git-tag-version
+sed -i '' -E 's/("version": )"[^"]+"/\1"0.x.x"/' app.json
 
-# 3. Tag with a matching v-prefixed tag and push the tag — this triggers the build
-git tag v2.1.6
-git push origin v2.1.6
+# 2. Commit and tag
+git commit -m "chore: bump version to 0.x.x" app.json package.json package-lock.json
+git tag -a v0.x.x -m v0.x.x
+
+# 3. Push the commit and the tag — the tag triggers the build
+git push origin main v0.x.x
 ```
 
-A few minutes later a GitHub Release `v2.1.6` appears with `my-inventory-v2.1.6.apk`
+A few minutes later a GitHub Release `v0.x.x` appears with `my-inventory-v0.x.x.apk`
 attached — share that release page's link. Anyone with the link can download the APK and
 install it directly (allowing "install unknown apps" the first time).
 
