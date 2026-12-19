@@ -2,8 +2,9 @@
 
 Lend any location (van, house, garage, cellar…) to someone nearby: their phone gets a
 copy they can edit, and hands the changes back when they return it.
-**Status: lending works over real Bluetooth on the iPhone, both ways. Android is fixed but not
-tried again. The QR code and returning were never tried on phones.** What is left is in [section 8](#8-next-steps).
+**Status: tried between an iPhone and an Android. Lending works both ways (QR code and first
+name), and so does returning from the iPhone. Returning from the Android still fails: the same
+fix should cure it, to be tried with a new Android build.** What is left is in [section 8](#8-next-steps).
 
 _Written 2026-12-16, rewritten 2026-12-18 (codebase at `b1bc400`, v0.10.1), Bluetooth fixes and QR code 2026-12-19. The 18
 December decisions replace the earlier design; see [section 7](#7-dropped-from-the-first-design)._
@@ -87,8 +88,17 @@ in a browser.
   back, in the middle of the answers. Conversations are opened on a characteristic of their own.
 - **Android is given a second between publishing the services and advertising.** Asked earlier,
   the library closes its server and opens another. Android keeps a trace of the closed one and
-  hands it every request: the phone is visible but never answers. That trace outlives the app:
-  only restarting Bluetooth on that phone clears it.
+  hands it every request: the phone is visible but never answers. That trace outlives the app and
+  its updates: the phone has to be restarted. Turning Bluetooth off and on did not clear it
+  (measured on a Samsung, Android 17). Version 0.11.0 left such traces; 0.11.1 no longer does,
+  even when closed while waiting.
+- **Reconnecting waits for the end of the previous connection.** The phone that looks around
+  connects twice: to read who waits, then to talk. The end of the first connection is reported a
+  moment later, with only the phone's id, and passed for the end of the second one. Returning
+  always failed, as nothing happens between the two; lending failed now and then. See `leave` in
+  [transport.ts](../../src/loan/transport.ts).
+- **A phone that no longer answers doesn't hold up the others.** Android changes address each time
+  it becomes visible. The old one is tried once, for 6 seconds, then goes to the back of the queue.
 - **Foreground only.** [withForegroundBluetoothOnly.js](../../plugins/withForegroundBluetoothOnly.js)
   removes the background service the library adds on Android. The screen is kept on.
 - Both apps must be rebuilt. Bluetooth permission on both phones; Android 11 and older also
@@ -163,9 +173,11 @@ and the stop button.
 - [x] "Prêts" tile, ⋮ on each location, buttons in Settings and QR code
       ([mockup](https://claude.ai/artifact/CL46mEyqTduP6BnbcDvWBm), 2026-12-19). Tried between two
       browsers with Bluetooth and the camera replaced: lend by code, refuse, lend by name, return.
-- [ ] New builds for both phones: the camera is a native module. iPhone: `npx expo prebuild
-      --platform ios` first, or the app closes when it asks for the camera. Android: restart the
-      phone once after installing.
-- [ ] Two phones, iPhone ↔ Android, in both directions: lend by QR code (with a
-      first name already saved, and without), lend by name, cut halfway, return.
+- [x] New builds for both phones (0.11.1). The camera is a native module: run `npx expo prebuild
+      --platform ios` before an iPhone build.
+- [x] iPhone ↔ Android (2026-12-19): Android lends; iPhone lends by QR code and by first name;
+      iPhone returns. The last three needed the reconnection fix, on the iPhone.
+- [ ] Android returns to the iPhone: needs an Android build with the same fix. Phones that had
+      0.11.0 must be restarted once.
+- [ ] Cut halfway, and a first use without a saved first name.
 - [ ] Move this file out of `TODO/` once it has worked on two phones.

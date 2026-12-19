@@ -35,6 +35,11 @@ const ANSWER_PIECE = 20;
 const DATA_BLOCK = 4096;
 const STEP_MS = 10000;
 const CONNECT_MS = 15000;
+// Only to read who waits: that phone may be gone, and others wait their turn.
+const PEEK_CONNECT_MS = 6000;
+// Hanging up is reported within milliseconds. iOS says nothing when there was
+// nothing to hang up.
+const LEAVE_MS = 1500;
 // Time left to Android to publish the services. See publishedServices.
 const PUBLISH_MS = 1000;
 
@@ -95,7 +100,7 @@ function unpackInfo(bytes: Uint8Array): Waiting | null {
 // that is done. Asked to advertise before, it closes its server and opens
 // another one. Android then keeps a trace of the closed one, under the same
 // handles, and hands it every request: the phone is visible but never answers,
-// until its Bluetooth is restarted. So nothing may touch the services while they
+// until it is restarted: turning Bluetooth off and on is not enough. So nothing may touch the services while they
 // are being published, not even the next call to waitVisibly.
 let servicesSetAt = 0;
 async function publishedServices(): Promise<void> {
@@ -223,8 +228,30 @@ export function waitVisibly(
 
 // --- The phone that looks around ---
 
-async function openDevice(id: string): Promise<void> {
-  await BLE.connect(id, { timeoutMs: CONNECT_MS });
+// The end of a connection is reported a moment later, on both systems, with
+// nothing but the phone's id. Connected to again before that, the end of the old
+// connection passes for the end of the new one.
+const leaving = new Map<string, Promise<void>>();
+
+function leave(id: string): Promise<void> {
+  const gone = new Promise<void>((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      off();
+      resolve();
+    };
+    const timer = setTimeout(done, LEAVE_MS);
+    const off = BLE.addEventListener("deviceDisconnected", (e) => {
+      if (e.deviceId === id) done();
+    });
+  });
+  leaving.set(id, gone);
+  BLE.disconnect(id);
+  return gone;
+}
+
+async function openDevice(id: string, timeoutMs: number): Promise<void> {
+  await BLE.connect(id, { timeoutMs });
   if (Platform.OS === "android") {
     // Larger pieces, sent faster. It works without, only slower.
     await BLE.requestMTU(id, 517).catch(() => {});
@@ -234,12 +261,13 @@ async function openDevice(id: string): Promise<void> {
 }
 
 async function readInfo(id: string): Promise<Waiting | null> {
+  await leaving.get(id);
   try {
-    await openDevice(id);
+    await openDevice(id, PEEK_CONNECT_MS);
     const bytes = await within(BLE.readCharacteristicBytes(id, SERVICE, INFO), STEP_MS);
     return unpackInfo(new Uint8Array(bytes));
   } finally {
-    BLE.disconnect(id);
+    await leave(id);
   }
 }
 
@@ -261,19 +289,16 @@ export function lookAround(
   let queue: Promise<void> = Promise.resolve();
 
   const ask = async (id: string, knocked: boolean, key: string) => {
-    for (let attempt = 0; attempt < 3 && !stopped; attempt++) {
-      try {
-        const waiting = known.get(id) ?? (await readInfo(id));
-        if (waiting) known.set(id, waiting);
-        if (waiting && !stopped) onFound(id, waiting, knocked);
-        return;
-      } catch (e) {
-        console.warn("Reading a nearby phone failed", e);
-        await wait(500);
-      }
+    try {
+      const waiting = known.get(id) ?? (await readInfo(id));
+      if (waiting) known.set(id, waiting);
+      if (waiting && !stopped) onFound(id, waiting, knocked);
+    } catch (e) {
+      console.warn("Reading a nearby phone failed", e);
+      // Asked again if it still shows up, after the others: a phone changes
+      // address each time it becomes visible, and the old one never answers.
+      seen.delete(key);
     }
-    // Asked again if it shows up again.
-    seen.delete(key);
   };
 
   const subscriptions = [
@@ -307,6 +332,8 @@ export function lookAround(
 }
 
 export async function connectTo(id: string): Promise<LoanLink> {
+  // Before listening: the end of the last connection is not the end of this one.
+  await leaving.get(id);
   const inbox = new Inbox();
   const subscriptions = [
     BLE.addCharacteristicNotificationListener((list) => {
@@ -323,10 +350,10 @@ export async function connectTo(id: string): Promise<LoanLink> {
   const close = () => {
     subscriptions.forEach((off) => off());
     inbox.fail(new LoanError("disconnected"));
-    BLE.disconnect(id);
+    void leave(id);
   };
   try {
-    await openDevice(id);
+    await openDevice(id, CONNECT_MS);
     await within(BLE.subscribeToCharacteristic(id, SERVICE, ANSWERS), STEP_MS);
     await within(
       BLE.writeCharacteristicBytes(id, SERVICE, OPEN, new Uint8Array([1]), "write"),
