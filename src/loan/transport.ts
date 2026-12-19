@@ -105,14 +105,23 @@ async function publishedServices(): Promise<void> {
   if (left > 0) await wait(left);
 }
 
-// Visible until the function it returns is called. `onLink` is given each
-// conversation another phone opens; a new one ends the one before.
+export type Waiter = {
+  // Shows up under this id instead of the app's, for the one phone that knows
+  // it (see loan/qr.ts). Null goes back to being visible to everyone.
+  knock: (uuid: string | null) => void;
+  stop: () => void;
+};
+
+// Visible until stopped. `onLink` is given each conversation another phone
+// opens; a new one ends the one before.
 export function waitVisibly(
   waiting: Waiting,
   onLink: (link: LoanLink) => void,
   onError: (e: LoanError) => void
-): () => void {
+): Waiter {
   let stopped = false;
+  let published = false;
+  let shownAs = SERVICE;
   let current: { central: string; inbox: Inbox } | null = null;
   const drop = () => {
     current?.inbox.fail(new LoanError("disconnected"));
@@ -178,20 +187,37 @@ export function waitVisibly(
       },
     ]);
     servicesSetAt = Date.now();
+    published = true;
+    await advertise();
+  };
+  // Asked again, it replaces what was advertised and leaves the services alone.
+  // Stopping first would not: iOS then removes them.
+  const advertise = async () => {
     await publishedServices();
     if (stopped) return;
-    // Never a localName: on Android it renames the phone's Bluetooth itself.
-    BLE.startAdvertising({ serviceUUIDs: [SERVICE] });
+    // One id at a time: two don't fit. Never a localName: on Android it renames
+    // the phone's Bluetooth itself.
+    BLE.startAdvertising({ serviceUUIDs: [shownAs] });
   };
-  start().catch((e) => {
+  const failed = (e: unknown) => {
     if (!stopped) onError(new LoanError("failed", String(e)));
-  });
+  };
+  start().catch(failed);
 
-  return () => {
-    stopped = true;
-    subscriptions.forEach((off) => off());
-    drop();
-    BLE.stopAdvertising();
+  return {
+    knock: (uuid) => {
+      const next = uuid ?? SERVICE;
+      if (stopped || shownAs === next) return;
+      shownAs = next;
+      // Before that, start() picks it up by itself.
+      if (published) advertise().catch(failed);
+    },
+    stop: () => {
+      stopped = true;
+      subscriptions.forEach((off) => off());
+      drop();
+      BLE.stopAdvertising();
+    },
   };
 }
 
@@ -220,20 +246,26 @@ async function readInfo(id: string): Promise<Waiting | null> {
 // Reports each phone that waits, once it has said who it is. Stop before
 // connecting to one: the function it returns resolves when nothing is going on
 // any more.
+//
+// `knock` is the id a phone takes once it has read this one's QR code. It is
+// then reported with `knocked`, again if it had been already.
 export function lookAround(
-  onFound: (id: string, waiting: Waiting) => void,
-  onError: (e: LoanError) => void
+  onFound: (id: string, waiting: Waiting, knocked: boolean) => void,
+  onError: (e: LoanError) => void,
+  knock?: string
 ): () => Promise<void> {
   let stopped = false;
   const seen = new Set<string>();
+  const known = new Map<string, Waiting>();
   // One phone at a time.
   let queue: Promise<void> = Promise.resolve();
 
-  const ask = async (id: string) => {
+  const ask = async (id: string, knocked: boolean, key: string) => {
     for (let attempt = 0; attempt < 3 && !stopped; attempt++) {
       try {
-        const waiting = await readInfo(id);
-        if (waiting && !stopped) onFound(id, waiting);
+        const waiting = known.get(id) ?? (await readInfo(id));
+        if (waiting) known.set(id, waiting);
+        if (waiting && !stopped) onFound(id, waiting, knocked);
         return;
       } catch (e) {
         console.warn("Reading a nearby phone failed", e);
@@ -241,19 +273,25 @@ export function lookAround(
       }
     }
     // Asked again if it shows up again.
-    seen.delete(id);
+    seen.delete(key);
   };
 
   const subscriptions = [
     BLE.addDeviceFoundListener((device) => {
-      if (stopped || seen.has(device.id)) return;
-      seen.add(device.id);
-      queue = queue.then(() => (stopped ? undefined : ask(device.id)));
+      const knocked = !!knock && !!device.serviceUUIDs?.some((uuid) => same(uuid, knock));
+      const key = knocked ? `${device.id} knocked` : device.id;
+      if (stopped || seen.has(key)) return;
+      seen.add(key);
+      queue = queue.then(() => (stopped ? undefined : ask(device.id, knocked, key)));
     }),
     BLE.addEventListener("scanFailed", (e) => onError(new LoanError("failed", e.message))),
   ];
   try {
-    BLE.startScan({ serviceUUIDs: [SERVICE], allowDuplicates: true, scanMode: "lowLatency" });
+    BLE.startScan({
+      serviceUUIDs: knock ? [SERVICE, knock] : [SERVICE],
+      allowDuplicates: true,
+      scanMode: "lowLatency",
+    });
   } catch (e) {
     onError(new LoanError("failed", String(e)));
   }

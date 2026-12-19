@@ -16,11 +16,12 @@ import { useTranslation } from "react-i18next";
 import { ownLocations, useAppStore } from "../store/useAppStore";
 import type { Loan } from "../db/loans";
 import { LOANS_SUPPORTED } from "../loan/transport";
+import { LoansTile } from "./LoansTile";
 import { LocationOutline } from "./LocationOutline";
 import { LocationFormValues, LocationSheet } from "./sheets/LocationSheet";
 import { askConfirm } from "./sheets/base/overlayStore";
 import { ContextMenu, ContextMenuItem } from "./ContextMenu";
-import { BORROWED_ICON, LENT_ICON, LoanPill } from "./loans/LoanUI";
+import { BORROWED_ICON, LENT_ICON, LoanPill, TO_REVIEW_ICON } from "./loans/LoanUI";
 import { openLoanSheet } from "./loans/loanSheetStore";
 import { useAppTheme } from "../theme/useAppTheme";
 import { Rect } from "./locationTransition";
@@ -52,7 +53,8 @@ export function LocationsOverview({ onSelectLocation, onCreateNew }: Props) {
   const enterOutlineEditMode = useAppStore((s) => s.enterOutlineEditMode);
   const reloadLocations = useAppStore((s) => s.reloadLocations);
   const reloadZonesByLocation = useAppStore((s) => s.reloadZonesByLocation);
-  // Long-press context menu, anchored at the touch point (#7).
+  // Context menu of a tile (long press, or its ⋮), anchored at the touch
+  // point (#7).
   const [menu, setMenu] = useState<{ location: Location; x: number; y: number } | null>(null);
   const [editing, setEditing] = useState<Location | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -183,7 +185,7 @@ export function LocationsOverview({ onSelectLocation, onCreateNew }: Props) {
       return (
         <LoanPill
           urgent
-          icon="undo-variant"
+          icon={TO_REVIEW_ICON}
           label={t("loan.to_review", { count: loan.toReview })}
           onPress={() => openLoanSheet({ kind: "review", loanId: loan.id })}
         />
@@ -265,25 +267,38 @@ export function LocationsOverview({ onSelectLocation, onCreateNew }: Props) {
               </Text>
             </View>
             {renderPill(loc.id)}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("location.more", { name: loc.name })}
+              onPress={(e) => openMenu(loc, e)}
+              hitSlop={4}
+              style={({ pressed }) => [styles.more, pressed && styles.morePressed]}
+            >
+              <Icon source="dots-vertical" size={22} color={palette.onSurfaceVariant} />
+            </Pressable>
           </Pressable>
         ))}
-        <Pressable
-          onPress={onCreateNew}
-          style={[
-            styles.tile,
-            tileDimensions,
-            styles.newTile,
-            { backgroundColor: palette.surfaceVariant, borderColor: palette.divider },
-          ]}
-        >
-          <IconButton icon="plus" size={32} iconColor={palette.primary} />
-          <Text
-            variant="bodyMedium"
-            style={{ color: palette.onSurfaceVariant, textAlign: "center" }}
+        {/* Always side by side, however many locations come before. */}
+        <View style={styles.actions}>
+          <Pressable
+            onPress={onCreateNew}
+            style={[
+              styles.tile,
+              tileDimensions,
+              styles.newTile,
+              { backgroundColor: palette.surfaceVariant, borderColor: palette.divider },
+            ]}
           >
-            {t("location.new")}
-          </Text>
-        </Pressable>
+            <IconButton icon="plus" size={32} iconColor={palette.primary} />
+            <Text
+              variant="bodyMedium"
+              style={{ color: palette.onSurfaceVariant, textAlign: "center" }}
+            >
+              {t("location.new")}
+            </Text>
+          </Pressable>
+          {LOANS_SUPPORTED && <LoansTile style={[styles.tile, tileDimensions]} />}
+        </View>
 
         <ContextMenu
           visible={!!menu}
@@ -331,6 +346,7 @@ const styles = StyleSheet.create({
     padding: GRID_PADDING,
     gap: GRID_GAP,
   },
+  actions: { flexDirection: "row", gap: GRID_GAP },
   tile: {
     borderRadius: 12,
     borderWidth: 1,
@@ -356,6 +372,16 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     flexShrink: 1,
   },
+  more: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    width: 40,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  morePressed: { opacity: 0.4 },
   newTile: {
     alignItems: "center",
     justifyContent: "center",

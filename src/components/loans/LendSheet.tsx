@@ -6,12 +6,14 @@ import { buildLoan, saveLentLoan } from "../../db/loans";
 import { useDraft } from "../../hooks/useDraft";
 import { createLoanId } from "../../loan/crypto";
 import { LoanError, LoanErrorReason, loanErrorReason } from "../../loan/link";
+import { createQrSecret, knockUuid, qrText } from "../../loan/qr";
 import { lend } from "../../loan/session";
 import { connectTo, lookAround, prepare, randomBytes } from "../../loan/transport";
 import { useAppStore } from "../../store/useAppStore";
 import { triggerSuccessHaptic } from "../../utils/haptics";
 import { AppSheet, AppSheetHandle } from "../sheets/base/AppSheet";
 import { BigButton, Card, FieldRow, Muted, PickRow, SectionTitle, SwitchRow } from "../sheets/base/SheetUI";
+import { QrCode } from "./QrCode";
 import { ActionRow, CodeBoxes, Guide, LoanFailure, LoanPlan, Outcome, ProgressBar, Rings } from "./LoanUI";
 import { useExchange } from "./useExchange";
 
@@ -55,6 +57,8 @@ export function LendSheet({ open, location, onClose }: Props) {
   const { draft, patch } = useDraft(open, () => ({
     // The same for every attempt: sent twice, it replaces itself over there.
     loanId: createLoanId(randomBytes),
+    // Also the same: the phone that read it is found again without a new scan.
+    secret: createQrSecret(randomBytes),
     zoneIds: zones.map((z) => z.id),
     notes: false,
     name: firstName,
@@ -85,11 +89,19 @@ export function LendSheet({ open, location, onClose }: Props) {
     try {
       await prepare();
       if (!run.alive()) return;
-      const stop = lookAround((id, waiting) => {
-        if (!run.alive() || waiting.mode !== "borrow") return;
-        found.set(id, waiting.name);
-        show({ found: [...found].map(([key, value]) => ({ id: key, name: value })) });
-      }, fail);
+      const stop = lookAround(
+        (id, waiting, knocked) => {
+          if (!run.alive() || waiting.mode !== "borrow") return;
+          if (knocked) {
+            void send(id, waiting.name, draft.secret);
+            return;
+          }
+          found.set(id, waiting.name);
+          show({ found: [...found].map(([key, value]) => ({ id: key, name: value })) });
+        },
+        fail,
+        knockUuid(draft.secret)
+      );
       stopSearch.current = stop;
       run.onEnd(() => void stop());
     } catch (e) {
@@ -102,7 +114,8 @@ export function LendSheet({ open, location, onClose }: Props) {
     search();
   };
 
-  const send = async (id: string, person: string) => {
+  // `scanned`: the other phone has read the QR code, no digits to compare.
+  const send = async (id: string, person: string, scanned: Uint8Array | null) => {
     if (!location) return;
     const run = exchange.begin();
     let sending = false;
@@ -115,6 +128,7 @@ export function LendSheet({ open, location, onClose }: Props) {
       const link = await connectTo(id);
       run.onEnd(() => link.close());
       if (!run.alive()) return;
+      if (scanned) show({ step: "sending" });
       const { payload } = draftLoan;
       const key = await lend(link, randomBytes, {
         offer: {
@@ -125,6 +139,7 @@ export function LendSheet({ open, location, onClose }: Props) {
           items: payload.items.length,
         },
         payload,
+        scanned,
         confirmCode: (code) =>
           new Promise<boolean>((resolve) => {
             answerCode.current = resolve;
@@ -219,22 +234,21 @@ export function LendSheet({ open, location, onClose }: Props) {
       case "search":
         return (
           <>
-            <Rings />
-            <Guide>{t("loan.who_text")}</Guide>
+            <QrCode text={qrText(draft.secret)} />
+            <Guide>{t("loan.show_code")}</Guide>
+            <Guide muted>{t("loan.show_code_where")}</Guide>
+            <SectionTitle>{t("loan.or_name")}</SectionTitle>
             {view.found.length > 0 ? (
-              <>
-                <SectionTitle>{t("loan.found")}</SectionTitle>
-                <Card>
-                  {view.found.map((phone) => (
-                    <ActionRow
-                      key={phone.id}
-                      icon="cellphone"
-                      title={phone.name}
-                      onPress={() => send(phone.id, phone.name)}
-                    />
-                  ))}
-                </Card>
-              </>
+              <Card>
+                {view.found.map((phone) => (
+                  <ActionRow
+                    key={phone.id}
+                    icon="cellphone"
+                    title={phone.name}
+                    onPress={() => send(phone.id, phone.name, null)}
+                  />
+                ))}
+              </Card>
             ) : (
               <Guide muted>{t("loan.searching")}</Guide>
             )}

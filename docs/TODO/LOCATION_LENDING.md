@@ -3,9 +3,9 @@
 Lend any location (van, house, garage, cellar…) to someone nearby: their phone gets a
 copy they can edit, and hands the changes back when they return it.
 **Status: lending works over real Bluetooth on the iPhone, both ways. Android is fixed but not
-tried again, and returning was never tried.** What is left is in [section 8](#8-next-steps).
+tried again. The QR code and returning were never tried on phones.** What is left is in [section 8](#8-next-steps).
 
-_Written 2026-12-16, rewritten 2026-12-18 (codebase at `b1bc400`, v0.10.1), Bluetooth fixes 2026-12-19. The 18
+_Written 2026-12-16, rewritten 2026-12-18 (codebase at `b1bc400`, v0.10.1), Bluetooth fixes and QR code 2026-12-19. The 18
 December decisions replace the earlier design; see [section 7](#7-dropped-from-the-first-design)._
 
 ---
@@ -19,7 +19,9 @@ December decisions replace the earlier design; see [section 7](#7-dropped-from-t
 | Devices | My Inventory is installed on both phones, iPhone or Android. |
 | Transport | Directly from phone to phone. No internet, no server, no account. |
 | When | Both phones are side by side when lending and when returning. Nothing is exchanged in between. |
-| Pairing | Each person enters their first name. Pick the other one by name, then check that both screens show the same 4-digit code. |
+| Where it starts | A "Prêts" tile next to "Nouveau lieu", the ⋮ of each location, and Settings. |
+| Pairing | The borrower scans a QR code on the lender's phone. Without a camera: pick the borrower by first name, then check that both screens show the same 4-digit code. |
+| After the scan | The lender has nothing to tap. The borrower sees what is offered and accepts. |
 | Content | The owner picks the location, its zones, and whether notes are included (off by default). |
 | Hidden zones | Not sent at all. The borrower can't tell they exist. |
 | Borrower's rights | Adds, moves, edits and deletes items in their own copy. Zones and the map are locked. |
@@ -36,8 +38,8 @@ December decisions replace the earlier design; see [section 7](#7-dropped-from-t
 ## 2. User flow
 
 **Lending.** The owner opens "Prêter ce lieu", ticks the zones and sets the notes switch.
-The borrower opens "Recevoir un lieu". The owner taps the borrower's name, both check the
-code, the owner sends and the borrower accepts.
+The borrower opens "Recevoir un lieu", scans the code on the owner's phone and accepts. Or the
+owner taps the borrower's name, both check the digits, the owner sends and the borrower accepts.
 
 **During the loan.** Each phone works alone, offline.
 
@@ -73,6 +75,12 @@ in a browser.
 - **Code.** X25519 key exchange where the lender commits to its key first, so nobody in the
   middle can pick a key that gives the same 4 digits. Everything after is sealed with
   ChaCha20-Poly1305 and numbered.
+- **QR code.** It holds a random 16-byte secret and nothing else; the location still goes over
+  Bluetooth. Once it is read, the borrower's phone advertises an id derived from the secret
+  instead of the app's, which is how the lender's phone knows which one to connect to. The
+  secret is also part of the keys, so there are no digits to compare. See
+  [qr.ts](../../src/loan/qr.ts). Only the advertised id changes: the services are not touched,
+  for the Android reason below.
 - **Cuts.** A message that stops arriving for 8 seconds ends the exchange. Sent again, a
   loan replaces the first copy.
 - **Nothing is written to a characteristic that notifies.** The library sends it straight
@@ -137,7 +145,8 @@ Traps:
 
 ## 7. Dropped from the first design
 
-The 16 December version used an encrypted online copy opened from a link or QR code.
+The 16 December version used an encrypted online copy opened from a link or QR code (not the
+QR code of section 3, which only pairs the phones).
 Dropped: the online copy and its host, the borrower's web page, the file transport,
 look-and-report only access, the owner's update button, the reports list, the return date
 and the stop button.
@@ -151,6 +160,12 @@ and the stop button.
       [section 3](#3-transport-bluetooth-low-energy).
 - [x] iPhone with a Mac as the other phone, running the app's own lending code: lends and
       borrows.
-- [ ] New Android build. Restart the phone once after installing it.
-- [ ] Two phones, iPhone ↔ Android, in both directions: lend, cut halfway, return.
+- [x] "Prêts" tile, ⋮ on each location, buttons in Settings and QR code
+      ([mockup](https://claude.ai/artifact/CL46mEyqTduP6BnbcDvWBm), 2026-12-19). Tried between two
+      browsers with Bluetooth and the camera replaced: lend by code, refuse, lend by name, return.
+- [ ] New builds for both phones: the camera is a native module. iPhone: `npx expo prebuild
+      --platform ios` first, or the app closes when it asks for the camera. Android: restart the
+      phone once after installing.
+- [ ] Two phones, iPhone ↔ Android, in both directions: lend by QR code (with a
+      first name already saved, and without), lend by name, cut halfway, return.
 - [ ] Move this file out of `TODO/` once it has worked on two phones.

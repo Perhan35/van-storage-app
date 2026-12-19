@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { View, StyleSheet, Alert, ScrollView, Platform, ActionSheetIOS } from "react-native";
 import type { ScrollViewInstance, ViewInstance } from "react-native";
 import { Text, Button, Divider, Icon, SegmentedButtons, Switch } from "react-native-paper";
-import { useFocusEffect, useRouter } from "expo-router";
+import { useFocusEffect, useIsFocused, useRouter } from "expo-router";
 import Constants from "expo-constants";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, {
@@ -35,6 +35,10 @@ import { APP_LANGUAGES, LANGUAGE_LABELS, LanguagePreference } from "../src/i18n"
 import { useAppTheme } from "../src/theme/useAppTheme";
 import { HeaderIconsPreview, MenuHeaderPreview, ZoneColorPreview } from "../src/components/AppearancePreviews";
 import { LOANS_SUPPORTED } from "../src/loan/transport";
+import { LoanSheets } from "../src/components/loans/LoanSheets";
+import { BORROWED_ICON, LENT_ICON, LOANS_ICON, TO_REVIEW_ICON } from "../src/components/loans/LoanUI";
+import { loanCounts } from "../src/components/loans/loanCounts";
+import { openLoanSheet } from "../src/components/loans/loanSheetStore";
 import { useAndroidKeyboardOverlap } from "../src/hooks/useAndroidKeyboardOverlap";
 import { FirstNameCard } from "../src/components/FirstNameCard";
 import { SeasonBadge } from "../src/components/SeasonBadge";
@@ -142,6 +146,9 @@ export default function SettingsScreen() {
   const reloadLoans = useAppStore((s) => s.reloadLoans);
   const firstName = useAppStore((s) => s.firstName);
   const setFirstName = useAppStore((s) => s.setFirstName);
+  const isFocused = useIsFocused();
+  const loans = useAppStore((s) => s.loans);
+  const { lent, borrowed, toReview } = loanCounts(loans);
   const loanReminders = useAppStore((s) => s.loanReminders);
   const setLoanReminders = useAppStore((s) => s.setLoanReminders);
   const reloadLoanSettings = useAppStore((s) => s.reloadLoanSettings);
@@ -1087,6 +1094,56 @@ export default function SettingsScreen() {
               >
                 {t("loan.settings_desc")}
               </Text>
+              <Button
+                mode="contained"
+                icon={LENT_ICON}
+                onPress={() => openLoanSheet({ kind: "loans", pick: true })}
+                style={styles.button}
+              >
+                {t("loan.lend_one")}
+              </Button>
+              <Button
+                mode="outlined"
+                icon={BORROWED_ICON}
+                onPress={() => openLoanSheet({ kind: "receive" })}
+                style={styles.button}
+              >
+                {t("loan.receive")}
+              </Button>
+              {loans.length > 0 && (
+                <View style={styles.loansCard}>
+                  <SettingsShortcutCard
+                    icon={LOANS_ICON}
+                    accent={palette.kitAction}
+                    title={t("loan.see_all")}
+                    subtitle={t("loan.current_count", { count: loans.length })}
+                    tiles={[
+                      {
+                        key: "lent",
+                        icon: LENT_ICON,
+                        color: palette.kitAction,
+                        count: lent,
+                        label: t("loan.tile_lent", { count: lent }),
+                      },
+                      {
+                        key: "borrowed",
+                        icon: BORROWED_ICON,
+                        color: palette.kitAction,
+                        count: borrowed,
+                        label: t("loan.tile_borrowed", { count: borrowed }),
+                      },
+                      {
+                        key: "review",
+                        icon: TO_REVIEW_ICON,
+                        color: palette.sheetWarning,
+                        count: toReview,
+                        label: t("loan.tile_review"),
+                      },
+                    ]}
+                    onPress={() => openLoanSheet({ kind: "loans" })}
+                  />
+                </View>
+              )}
               <View ref={firstNameRef} collapsable={false}>
                 <FirstNameCard value={firstName} onChange={setFirstName} />
               </View>
@@ -1195,6 +1252,7 @@ export default function SettingsScreen() {
             </Text>
           </Animated.View>
         </View>
+        <LoanSheets active={isFocused} />
         <SeasonSheet
           open={changeoverVisible}
           season={seasonMode}
@@ -1276,6 +1334,7 @@ const styles = StyleSheet.create({
   headerIconName: { flex: 1 },
   seasonCard: { marginTop: 16 },
   firstNameHint: { marginTop: 6 },
+  loansCard: { marginTop: 4, marginBottom: 12 },
   switchRowSpaced: {
     marginTop: 16,
   },

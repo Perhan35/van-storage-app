@@ -10,6 +10,7 @@ import { bytesToHex, concatBytes, hexToBytes, utf8ToBytes } from "@noble/hashes/
 // A phone sitting in between could hand each side its own key. The four digits
 // both people compare depend on both keys, and the lender commits to its key
 // before seeing the other one, so that phone gets one blind guess in 10,000.
+// With the QR code there is nothing to guess: its secret is part of the keys.
 
 export type RandomBytes = (length: number) => Uint8Array;
 
@@ -55,7 +56,7 @@ export class SealedStream {
 }
 
 export type LendKeys = {
-  // Shown on both screens.
+  // Shown on both screens, unless the QR code was read.
   code: string;
   fromLender: SealedStream;
   fromBorrower: SealedStream;
@@ -66,7 +67,9 @@ export type LendKeys = {
 export function lendKeys(
   own: LoanKeyPair,
   lender: { public: Uint8Array; nonce: Uint8Array },
-  borrower: { public: Uint8Array; nonce: Uint8Array }
+  borrower: { public: Uint8Array; nonce: Uint8Array },
+  // The secret of the QR code, when that is how the phones found each other.
+  scanned: Uint8Array | null
 ): LendKeys {
   const other = sameBytes(own.public, lender.public) ? borrower.public : lender.public;
   // Throws on a key made to give a secret known in advance.
@@ -74,7 +77,9 @@ export function lendKeys(
   const salt = sha256(
     concatBytes(lender.public, lender.nonce, borrower.public, borrower.nonce)
   );
-  const out = hkdf(sha256, shared, salt, utf8ToBytes("my-inventory lend v1"), 104);
+  const out = scanned
+    ? hkdf(sha256, concatBytes(shared, scanned), salt, utf8ToBytes("my-inventory scan v1"), 104)
+    : hkdf(sha256, shared, salt, utf8ToBytes("my-inventory lend v1"), 104);
   const digits = new DataView(out.buffer, out.byteOffset + 96, 8).getBigUint64(0) % 10000n;
   return {
     code: digits.toString().padStart(4, "0"),

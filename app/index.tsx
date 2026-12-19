@@ -58,8 +58,6 @@ import { ExpirationSheet } from "../src/components/sheets/ExpirationSheet";
 import { TagSetupSheet } from "../src/components/sheets/TagSetupSheet";
 import { BackupReminderSheet } from "../src/components/sheets/BackupReminderSheet";
 import { LoanSheets } from "../src/components/loans/LoanSheets";
-import { openLoanSheet } from "../src/components/loans/loanSheetStore";
-import { LOANS_SUPPORTED } from "../src/loan/transport";
 import { InscriptionSheet } from "../src/components/sheets/InscriptionSheet";
 import { plusIcon, tagFabStyle, FAB_RADIUS_SMALL } from "../src/components/AddFab";
 import { LabelSide, LabelDef } from "../src/db/database";
@@ -1053,10 +1051,9 @@ export default function VanMapScreen() {
         location={null}
         onClose={() => setAddLocationVisible(false)}
         onSave={handleCreateLocation}
-        onReceive={LOANS_SUPPORTED ? () => openLoanSheet({ kind: "receive" }) : undefined}
       />
 
-      <LoanSheets />
+      <LoanSheets active={isFocused} />
 
       <ExpirationSheet
         open={startupOverviewVisible}

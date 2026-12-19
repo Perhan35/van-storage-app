@@ -60,6 +60,14 @@
         }
       ],
       [
+        "expo-camera",
+        {
+          "cameraPermission": "The camera is used to scan the code shown on the phone lending a location.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      [
         "expo-secure-store",
         {
           "faceIDPermission": false
@@ -76,27 +84,32 @@
     "locales": {
       "en": {
         "ios": {
-          "NSBluetoothAlwaysUsageDescription": "Bluetooth is used to lend a location to a phone next to yours, and to get it back."
+          "NSBluetoothAlwaysUsageDescription": "Bluetooth is used to lend a location to a phone next to yours, and to get it back.",
+          "NSCameraUsageDescription": "The camera is used to scan the code shown on the phone lending a location."
         }
       },
       "fr": {
         "ios": {
-          "NSBluetoothAlwaysUsageDescription": "Le Bluetooth sert à prêter un lieu à un téléphone posé à côté du vôtre, et à le récupérer."
+          "NSBluetoothAlwaysUsageDescription": "Le Bluetooth sert à prêter un lieu à un téléphone posé à côté du vôtre, et à le récupérer.",
+          "NSCameraUsageDescription": "L'appareil photo sert à viser le code affiché sur le téléphone qui prête un lieu."
         }
       },
       "de": {
         "ios": {
-          "NSBluetoothAlwaysUsageDescription": "Bluetooth wird verwendet, um einen Ort an ein Telefon neben Ihrem zu verleihen und ihn zurückzubekommen."
+          "NSBluetoothAlwaysUsageDescription": "Bluetooth wird verwendet, um einen Ort an ein Telefon neben Ihrem zu verleihen und ihn zurückzubekommen.",
+          "NSCameraUsageDescription": "Mit der Kamera wird der Code auf dem Telefon gescannt, das einen Ort verleiht."
         }
       },
       "es": {
         "ios": {
-          "NSBluetoothAlwaysUsageDescription": "El Bluetooth sirve para prestar un lugar a un teléfono que está junto al suyo y para recuperarlo."
+          "NSBluetoothAlwaysUsageDescription": "El Bluetooth sirve para prestar un lugar a un teléfono que está junto al suyo y para recuperarlo.",
+          "NSCameraUsageDescription": "La cámara sirve para escanear el código que aparece en el teléfono que presta un lugar."
         }
       },
       "it": {
         "ios": {
-          "NSBluetoothAlwaysUsageDescription": "Il Bluetooth serve a prestare un luogo a un telefono accanto al suo e a riaverlo."
+          "NSBluetoothAlwaysUsageDescription": "Il Bluetooth serve a prestare un luogo a un telefono accanto al suo e a riaverlo.",
+          "NSCameraUsageDescription": "La fotocamera serve a inquadrare il codice mostrato sul telefono che presta un luogo."
         }
       }
     }

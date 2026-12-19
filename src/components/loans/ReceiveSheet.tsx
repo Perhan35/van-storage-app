@@ -1,27 +1,43 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { usePathname, useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { saveBorrowedLoan } from "../../db/loans";
 import { useDraft } from "../../hooks/useDraft";
 import { LoanErrorReason, LoanLink, loanErrorReason } from "../../loan/link";
+import { knockUuid, readQr } from "../../loan/qr";
 import { borrow, LoanOffer } from "../../loan/session";
-import { prepare, randomBytes, waitVisibly } from "../../loan/transport";
+import { prepare, randomBytes, waitVisibly, Waiter } from "../../loan/transport";
 import { useAppStore } from "../../store/useAppStore";
 import { triggerSuccessHaptic } from "../../utils/haptics";
 import { AppSheet, AppSheetHandle } from "../sheets/base/AppSheet";
 import { BigButton, Card, FieldRow } from "../sheets/base/SheetUI";
 import { useSheetAction } from "../sheets/base/useSheetAction";
+import { QrScanner } from "./QrScanner";
 import { CodeBoxes, Guide, LoanFailure, Outcome, PlaceCard, Rings } from "./LoanUI";
 import { ExchangeRun, useExchange } from "./useExchange";
 
 type Progress = {
   step: "wait" | "offer" | "receiving" | "done" | "error";
-  code: string;
+  // The secret of the QR code, once read.
+  scanned: Uint8Array | null;
+  // A QR code was read, but not one of the app's.
+  wrongCode: boolean;
+  // Null when the QR code replaces it.
+  code: string | null;
   offer: LoanOffer | null;
   locationId: string;
   error: LoanErrorReason;
 };
 
-const START: Progress = { step: "wait", code: "", offer: null, locationId: "", error: "failed" };
+const START: Progress = {
+  step: "wait",
+  scanned: null,
+  wrongCode: false,
+  code: null,
+  offer: null,
+  locationId: "",
+  error: "failed",
+};
 
 // Not visible under every letter typed.
 const NAME_PAUSE_MS = 600;
@@ -31,6 +47,8 @@ export function ReceiveSheet({ open, onClose }: { open: boolean; onClose: () => 
   const { t } = useTranslation();
   const sheet = useRef<AppSheetHandle>(null);
   const runAction = useSheetAction(sheet);
+  const router = useRouter();
+  const pathname = usePathname();
   const firstName = useAppStore((s) => s.firstName);
   const setFirstName = useAppStore((s) => s.setFirstName);
   const setActiveLocation = useAppStore((s) => s.setActiveLocation);
@@ -41,11 +59,30 @@ export function ReceiveSheet({ open, onClose }: { open: boolean; onClose: () => 
   const { draft: view, patch: show } = useDraft<Progress>(open, () => START);
   const [attempt, setAttempt] = useState(0);
   const answer = useRef<((yes: boolean) => void) | null>(null);
+  const waiter = useRef<Waiter | null>(null);
+  // Read by conversations that began before the screen was drawn again.
+  const scanned = useRef<Uint8Array | null>(null);
+  const setScanned = (secret: Uint8Array | null) => {
+    scanned.current = secret;
+    waiter.current?.knock(secret && knockUuid(secret));
+    show({ ...START, scanned: secret });
+  };
+  const startOver = useRef(() => {});
+  startOver.current = () => setScanned(null);
+  useEffect(() => {
+    if (open) scanned.current = null;
+  }, [open]);
   // The newest conversation is the one shown.
   const newest = useRef(0);
 
   const name = draft.name.trim();
   const [visibleName, setVisibleName] = useState("");
+  const showName = useCallback(() => {
+    setVisibleName(name);
+    if (name && name !== useAppStore.getState().firstName) {
+      setFirstName(name).catch((e) => console.warn("Saving the name failed", e));
+    }
+  }, [name, setFirstName]);
   useEffect(() => {
     if (!open) {
       setVisibleName("");
@@ -53,15 +90,16 @@ export function ReceiveSheet({ open, onClose }: { open: boolean; onClose: () => 
     }
     const timer = setTimeout(
       () => {
-        setVisibleName(name);
-        if (name && name !== useAppStore.getState().firstName) {
-          setFirstName(name).catch((e) => console.warn("Saving the name failed", e));
-        }
+        // The lender is already waiting for it: a pause between two letters
+        // must not send half a name. A button does, see namePending.
+        if (!scanned.current) showName();
       },
       name === useAppStore.getState().firstName ? 0 : NAME_PAUSE_MS
     );
     return () => clearTimeout(timer);
-  }, [open, name, setFirstName]);
+  }, [open, name, showName]);
+  // The code was read before there was a name to show.
+  const namePending = view.step === "wait" && !!view.scanned && !visibleName;
 
   // Stays visible until the sheet closes, even once everything has arrived: if
   // the lender never heard so, they can send it again.
@@ -77,9 +115,18 @@ export function ReceiveSheet({ open, onClose }: { open: boolean; onClose: () => 
       try {
         await prepare();
         if (!run.alive()) return;
-        run.onEnd(
-          waitVisibly({ mode: "borrow", name: visibleName }, (link) => void receive(link, run), fail)
+        const visible = waitVisibly(
+          { mode: "borrow", name: visibleName },
+          (link) => void receive(link, run),
+          fail
         );
+        waiter.current = visible;
+        // Read before there was a name to show.
+        if (scanned.current) visible.knock(knockUuid(scanned.current));
+        run.onEnd(() => {
+          if (waiter.current === visible) waiter.current = null;
+          visible.stop();
+        });
       } catch (e) {
         fail(e);
       }
@@ -94,6 +141,7 @@ export function ReceiveSheet({ open, onClose }: { open: boolean; onClose: () => 
       let refused = false;
       try {
         await borrow(link, randomBytes, {
+          scanned: scanned.current,
           confirmOffer: (code, offer) =>
             new Promise<boolean>((resolve) => {
               if (!shown()) {
@@ -117,7 +165,7 @@ export function ReceiveSheet({ open, onClose }: { open: boolean; onClose: () => 
       } catch (e) {
         if (!locationId) {
           if (!shown() || !started) return;
-          if (refused) show(START);
+          if (refused) startOver.current();
           else fail(e);
           return;
         }
@@ -151,16 +199,51 @@ export function ReceiveSheet({ open, onClose }: { open: boolean; onClose: () => 
   const openPlace = () =>
     runAction(async () => {
       const { locationId } = view;
-      return () => void setActiveLocation(locationId);
+      return async () => {
+        await setActiveLocation(locationId);
+        // Received from the settings: the map is the screen underneath.
+        if (pathname !== "/") router.dismissTo("/");
+      };
     });
+
+  const readCode = (text: string) => {
+    try {
+      const secret = readQr(text);
+      if (!secret) {
+        show({ wrongCode: true });
+        return;
+      }
+      triggerSuccessHaptic();
+      setScanned(secret);
+    } catch (e) {
+      show({ step: "error", error: loanErrorReason(e) });
+    }
+  };
 
   const body = () => {
     switch (view.step) {
       case "wait":
+        if (view.scanned && !namePending) {
+          return (
+            <>
+              <Rings />
+              <Guide>{t("loan.connecting")}</Guide>
+              <Guide muted>{t("loan.keep_close")}</Guide>
+              <BigButton label={t("loan.scan_again")} tone="plain" onPress={() => setScanned(null)} />
+            </>
+          );
+        }
         return (
           <>
-            <Rings />
-            <Guide>{t("loan.receive_text")}</Guide>
+            {view.scanned ? (
+              <Guide>{t("loan.scan_name_first")}</Guide>
+            ) : (
+              <>
+                {open && <QrScanner onRead={readCode} />}
+                <Guide>{t(view.wrongCode ? "loan.scan_wrong" : "loan.scan_it")}</Guide>
+                <Guide muted>{t("loan.scan_it_where")}</Guide>
+              </>
+            )}
             <Card>
               <FieldRow
                 label={t("loan.first_name")}
@@ -174,14 +257,20 @@ export function ReceiveSheet({ open, onClose }: { open: boolean; onClose: () => 
                 returnKeyType="done"
               />
             </Card>
-            <Guide muted>{t(name ? "loan.waiting" : "loan.receive_name_first")}</Guide>
+            {!view.scanned && (
+              <Guide muted>{t(name ? "loan.scan_or_name" : "loan.receive_name_first")}</Guide>
+            )}
           </>
         );
       case "offer":
         return (
           <>
-            <Guide>{t("loan.code_text")}</Guide>
-            <CodeBoxes code={view.code} />
+            {view.code !== null && (
+              <>
+                <Guide>{t("loan.code_text")}</Guide>
+                <CodeBoxes code={view.code} />
+              </>
+            )}
             <PlaceCard
               icon={view.offer?.icon ?? ""}
               title={t("loan.offer", { name: person, place })}
@@ -214,7 +303,7 @@ export function ReceiveSheet({ open, onClose }: { open: boolean; onClose: () => 
             reason={view.error}
             person={person}
             onRetry={() => {
-              show(START);
+              setScanned(null);
               setAttempt((n) => n + 1);
             }}
           />
@@ -231,7 +320,7 @@ export function ReceiveSheet({ open, onClose }: { open: boolean; onClose: () => 
         view.step === "wait"
           ? t("loan.receive")
           : view.step === "offer"
-            ? t("loan.code_title")
+            ? t(view.code === null ? "loan.offer_title" : "loan.code_title")
             : view.step === "receiving"
               ? t("loan.receiving")
               : ""
@@ -240,7 +329,9 @@ export function ReceiveSheet({ open, onClose }: { open: boolean; onClose: () => 
       primary={
         view.step === "done"
           ? { label: t("loan.open_place", { place }), onPress: openPlace }
-          : undefined
+          : namePending
+            ? { label: t("loan.continue"), onPress: showName, disabled: !name }
+            : undefined
       }
     >
       {body()}

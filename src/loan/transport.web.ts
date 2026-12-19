@@ -13,17 +13,20 @@ export async function prepare(): Promise<void> {
   throw new Error("Not available on the web");
 }
 
+export type Waiter = { knock: (uuid: string | null) => void; stop: () => void };
+
 export function waitVisibly(
   _waiting: Waiting,
   _onLink: (link: LoanLink) => void,
   _onError: (e: LoanError) => void
-): () => void {
-  return () => {};
+): Waiter {
+  return { knock: () => {}, stop: () => {} };
 }
 
 export function lookAround(
-  _onFound: (id: string, waiting: Waiting) => void,
-  _onError: (e: LoanError) => void
+  _onFound: (id: string, waiting: Waiting, knocked: boolean) => void,
+  _onError: (e: LoanError) => void,
+  _knock?: string
 ): () => Promise<void> {
   return async () => {};
 }

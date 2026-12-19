@@ -4,6 +4,8 @@ import { create } from "zustand";
 // one often leads to another: <LoanSheets/> draws them all, once.
 
 export type LoanSheet =
+  // pick: straight to choosing the location to lend.
+  | { kind: "loans"; pick?: boolean }
   | { kind: "lend"; locationId: string }
   | { kind: "receive" }
   | { kind: "loan"; loanId: string }

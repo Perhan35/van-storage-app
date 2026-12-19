@@ -150,13 +150,12 @@ export function LoanSheet({ open, loanId, onClose }: Props) {
       await prepare();
       const key = await getLoanKey(loan.id);
       if (!run.alive()) return;
-      run.onEnd(
-        waitVisibly(
-          { mode: "return", tag: loanTag(loan.id) },
-          (link) => void takeOne(link, key),
-          (e) => run.alive() && fail(e)
-        )
+      const waiter = waitVisibly(
+        { mode: "return", tag: loanTag(loan.id) },
+        (link) => void takeOne(link, key),
+        (e) => run.alive() && fail(e)
       );
+      run.onEnd(waiter.stop);
     } catch (e) {
       if (run.alive()) fail(e);
     }

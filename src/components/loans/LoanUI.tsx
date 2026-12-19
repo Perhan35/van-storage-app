@@ -303,6 +303,8 @@ export function LoanPill({
 
 export const LENT_ICON = "arrow-top-right";
 export const BORROWED_ICON = "arrow-bottom-left";
+export const LOANS_ICON = "swap-horizontal";
+export const TO_REVIEW_ICON = "undo-variant";
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },

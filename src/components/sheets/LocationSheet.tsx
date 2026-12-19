@@ -14,7 +14,6 @@ import { useDraft } from "../../hooks/useDraft";
 import { useAppTheme } from "../../theme/useAppTheme";
 import { outlineToPath } from "../LocationOutline";
 import { AppSheet, AppSheetHandle } from "./base/AppSheet";
-import { ActionRow, BORROWED_ICON } from "../loans/LoanUI";
 import { Card, FieldRow, LinkRow, StackedRow } from "./base/SheetUI";
 import { useSheetAction } from "./base/useSheetAction";
 
@@ -29,11 +28,9 @@ type Props = {
   location: Location | null;
   onClose: () => void;
   onSave: (values: LocationFormValues) => Promise<void | (() => void)>;
-  // For a new location: gets one from the phone next to this one instead.
-  onReceive?: () => void;
 };
 
-export function LocationSheet({ open, location, onClose, onSave, onReceive }: Props) {
+export function LocationSheet({ open, location, onClose, onSave }: Props) {
   const { t } = useTranslation();
   const { palette } = useAppTheme();
   const sheet = useRef<AppSheetHandle>(null);
@@ -129,16 +126,6 @@ export function LocationSheet({ open, location, onClose, onSave, onReceive }: Pr
           </View>
         )}
       </Card>
-      {!location && onReceive && (
-        <Card>
-          <ActionRow
-            icon={BORROWED_ICON}
-            title={t("loan.receive")}
-            hint={t("loan.receive_hint")}
-            onPress={() => run(async () => onReceive)}
-          />
-        </Card>
-      )}
     </AppSheet>
   );
 }
