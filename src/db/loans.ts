@@ -10,6 +10,7 @@ import {
 } from "./repository";
 import { DEFAULT_LOCATION_ICON } from "./templates";
 import { LoanChange, loanChanges, LoanField, countLoanChanges } from "../loan/diff";
+import { LoanMerge, mergeLoanItem } from "../loan/merge";
 import { LoanItem, LoanPayload, LoanTag, PAYLOAD_VERSION } from "../loan/payload";
 import { canAddInto, canNestInto } from "../utils/itemTree";
 
@@ -45,6 +46,8 @@ export type LoanDecision = {
   accept: boolean;
   // Chosen by the owner when the zone it belongs in no longer exists.
   zoneId?: string;
+  // Accepted without giving up the owner's own changes.
+  merge?: LoanMerge;
 };
 
 export type LoanCounts = { accepted: number; refused: number; chosen: number };
@@ -493,6 +496,11 @@ function needsZone(change: LoanChange, side: OwnerSide): boolean {
   return !side.zoneNames.has(side.realZone(theirs.zone));
 }
 
+// Two versions can't be put together once one of them is gone: to decide again.
+function stillStands(decision: LoanDecision, change: LoanChange): boolean {
+  return !decision.merge || (!!change.mine && !!change.theirs);
+}
+
 export type ReviewCard = LoanChange & { needsZone: boolean };
 
 export type LoanReview = {
@@ -518,14 +526,17 @@ export function getLoanReview(loanId: string): Promise<LoanReview> {
     const cards = side.changes.map((c) => ({ ...c, needsZone: needsZone(c, side) }));
     const simple = (c: ReviewCard) => !c.conflict && !c.needsZone;
     const tagRows = await db.getAllAsync<Tag>("SELECT * FROM tags");
-    const keys = new Set(cards.map((c) => c.key));
+    const byKey = new Map(cards.map((c) => [c.key, c]));
     return {
       loanId,
       locationId: loan.location_id,
       person: loan.person,
       notesSent: side.sent.notes,
       cards: [...cards.filter(simple), ...cards.filter((c) => !simple(c))],
-      pending: review.pending.filter((d) => keys.has(d.key)),
+      pending: review.pending.filter((d) => {
+        const card = byKey.get(d.key);
+        return !!card && stillStands(d, card);
+      }),
       counts: review.counts,
       itemNames: new Map([
         ...side.returned.items.map((i) => [i.id, i.name] as const),
@@ -565,14 +576,24 @@ export function applyDecisions(loanId: string): Promise<{ left: number; counts: 
       const review = reviewOf(loan);
       const side = await ownerSide(db, loan, review.settled);
       const decisions = new Map(review.pending.map((d) => [d.key, d]));
-      const decided = side.changes.filter((c) => decisions.has(c.key));
+      const decided = side.changes.filter((c) => {
+        const decision = decisions.get(c.key);
+        return !!decision && stillStands(decision, c);
+      });
       const accepted = decided.filter((c) => decisions.get(c.key)!.accept);
 
       if (accepted.length > 0) await insertLoanTags(db, side.returned.tags);
       // Additions come with the group before its contents. Deletions last:
       // what was moved out of a deleted group has left it by then.
       for (const change of accepted.filter((c) => c.kind !== "deleted")) {
-        await applyChange(db, loan, side, change, decisions.get(change.key)!.zoneId);
+        const { zoneId, merge } = decisions.get(change.key)!;
+        const merged = merge && mergeLoanItem(change, side.sent.notes, merge);
+        if (merged) {
+          const { item: theirs, fields } = merged;
+          await applyChange(db, loan, side, { ...change, theirs, fields }, zoneId, true);
+        } else {
+          await applyChange(db, loan, side, change, zoneId);
+        }
       }
       for (const change of accepted.filter((c) => c.kind === "deleted")) {
         await applyDeletion(db, side, change);
@@ -606,7 +627,9 @@ async function applyChange(
   loan: LoanRow,
   side: OwnerSide,
   change: LoanChange,
-  chosenZoneId?: string
+  chosenZoneId?: string,
+  // False: the note is added below the owner's, not put in its place.
+  replaceNotes = side.sent.notes
 ): Promise<void> {
   const theirs = change.theirs!;
   const id = side.realItem(theirs.id);
@@ -626,14 +649,14 @@ async function applyChange(
       const zoneId = await findZone(db, loan, side.realZone(theirs.zone), chosenZoneId);
       if (zoneId) await place(db, id, theirs.parent && side.realItem(theirs.parent), zoneId);
     } else {
-      await setField(db, id, theirs, field, side.sent.notes);
+      await setField(db, id, theirs, field, replaceNotes);
     }
   }
   // The rest of the group or of the checklist: the same single field.
   const shared: LoanField = change.kind === "checked" ? "checked" : "out";
   const byId = new Map(side.returned.items.map((i) => [i.id, i]));
   for (const other of change.withIds) {
-    await setField(db, side.realItem(other), byId.get(other)!, shared, side.sent.notes);
+    await setField(db, side.realItem(other), byId.get(other)!, shared, replaceNotes);
   }
   if (change.fields.includes("checked")) {
     for (const itemId of [id, ...change.withIds.map(side.realItem)]) {
@@ -702,7 +725,7 @@ async function setField(
   id: string,
   item: LoanItem,
   field: Exclude<LoanField, "place">,
-  notesSent: boolean
+  replaceNotes: boolean
 ): Promise<void> {
   const set = (columns: string, ...values: (string | number | null)[]) =>
     db.runAsync(
@@ -721,7 +744,7 @@ async function setField(
       return;
     case "notes":
       // The borrower never saw the owner's note: theirs goes below it.
-      if (notesSent) await set("notes = ?", item.notes);
+      if (replaceNotes) await set("notes = ?", item.notes);
       else if (item.notes) {
         await set(
           "notes = CASE WHEN COALESCE(notes, '') = '' THEN ? ELSE notes || char(10) || ? END",
@@ -787,8 +810,11 @@ export function listLoans(): Promise<Loan[]> {
       if (row.returned) {
         const review = reviewOf(row);
         const { changes } = await ownerSide(db, row, review.settled);
-        const decided = new Set(review.pending.map((d) => d.key));
-        toReview = changes.filter((c) => !decided.has(c.key)).length;
+        const decisions = new Map(review.pending.map((d) => [d.key, d]));
+        toReview = changes.filter((c) => {
+          const decision = decisions.get(c.key);
+          return !decision || !stillStands(decision, c);
+        }).length;
       }
       loans.push({
         id: row.id,

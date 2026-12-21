@@ -534,7 +534,10 @@ export default function ZoneDetailScreen() {
           </Text>
         </View>
       ),
-      headerRight: () =>
+      // No headerRight at all when there is nothing to show (a borrowed
+      // location's zone with nothing ticked): iOS 26+ draws its glass bubble
+      // around whatever it is given, even an empty view.
+      headerRight: !selecting && !hasChecked && isBorrowed ? undefined : () =>
         selecting ? (
           <Button
             textColor={zoneHeaderTint}

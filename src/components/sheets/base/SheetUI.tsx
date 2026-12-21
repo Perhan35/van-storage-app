@@ -11,6 +11,9 @@ import type { QuestionTone } from "./overlayStore";
 
 const LABEL_WIDTH = 82;
 
+// Shown where a value is missing. Screen readers need a word instead.
+export const EMPTY_VALUE = "–";
+
 // --- Buttons ---
 
 export function BigButton({
@@ -112,6 +115,44 @@ export function Muted({ children, style }: { children: ReactNode; style?: StyleP
   return <Text style={[styles.muted, { color: palette.sheetMuted }, style]}>{children}</Text>;
 }
 
+// The label of a FieldRow or a LinkRow. With `alignWith` (the labels of the rows
+// around it), it is just wide enough for the longest of them, whatever the
+// language and the text size, which leaves the most room for the value.
+function RowLabel({
+  label,
+  width,
+  alignWith,
+}: {
+  label: string;
+  width: number;
+  alignWith?: string[];
+}) {
+  const { palette } = useAppTheme();
+  const text = (
+    <Text style={[styles.label, !alignWith && { width }, { color: palette.sheetMuted }]}>{label}</Text>
+  );
+  if (!alignWith) return text;
+  return (
+    <View style={styles.alignedLabel}>
+      {text}
+      {/* Never seen: they only give the column its width. */}
+      <View
+        aria-hidden
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        pointerEvents="none"
+        style={styles.labelSizer}
+      >
+        {alignWith.map((other) => (
+          <Text key={other} numberOfLines={1} style={styles.label}>
+            {other}
+          </Text>
+        ))}
+      </View>
+    </View>
+  );
+}
+
 // Label on the left, text typed on the right.
 export function FieldRow({
   label,
@@ -119,7 +160,9 @@ export function FieldRow({
   onChangeText,
   inputRef,
   labelWidth = LABEL_WIDTH,
+  alignWith,
   multiline = false,
+  wrap = false,
   ...inputProps
 }: {
   label: string;
@@ -127,35 +170,46 @@ export function FieldRow({
   onChangeText: (text: string) => void;
   inputRef?: React.RefObject<TextInputInstance | null>;
   labelWidth?: number;
+  // Labels of the rows it lines up with, instead of a fixed width.
+  alignWith?: string[];
+  // A single line of text that goes on underneath when it is too long. The
+  // return key still closes the keyboard.
+  wrap?: boolean;
 } & Omit<TextInputProps, "value" | "onChangeText" | "style">) {
   const { palette } = useAppTheme();
   const selection = useTextSelectionFix();
   const ownRef = React.useRef<TextInputInstance>(null);
   const ref = inputRef ?? ownRef;
+  const tall = multiline || wrap;
   return (
     <Pressable
       accessible={false}
       onPress={() => ref.current?.focus()}
-      style={[styles.row, multiline && styles.multilineRow]}
+      style={[styles.row, tall && styles.multilineRow]}
     >
-      <Text style={[styles.label, { width: labelWidth, color: palette.sheetMuted }]}>{label}</Text>
+      <RowLabel label={label} width={labelWidth} alignWith={alignWith} />
       <TextInput
         ref={ref}
         accessibilityLabel={label}
         value={value}
-        onChangeText={onChangeText}
+        // Pasted line breaks become spaces, one for one so the cursor stays put.
+        onChangeText={wrap ? (text) => onChangeText(text.replace(/[\r\n]/g, " ")) : onChangeText}
         selection={selection.selection}
         onSelectionChange={selection.onSelectionChange}
-        multiline={multiline}
+        multiline={tall}
         // Grows with its text; the sheet does the scrolling.
-        scrollEnabled={multiline ? false : undefined}
+        scrollEnabled={tall ? false : undefined}
+        // On the web it takes the last two for the return key not to add a line.
+        {...(wrap
+          ? { submitBehavior: "blurAndSubmit", blurOnSubmit: true, onSubmitEditing: () => {} }
+          : null)}
         placeholderTextColor={palette.sheetMuted}
         selectionColor={palette.kitAction}
         {...inputProps}
         style={[
           styles.input,
           { color: palette.onSurface },
-          multiline && styles.multilineInput,
+          tall && styles.multilineInput,
           Platform.OS === "web" && webInputStyle,
         ]}
       />
@@ -174,6 +228,7 @@ export function LinkRow({
   left,
   onPress,
   labelWidth = LABEL_WIDTH,
+  alignWith,
   wideLabel = false,
   expanded,
   accent = false,
@@ -184,13 +239,15 @@ export function LinkRow({
   left?: ReactNode;
   onPress: () => void;
   labelWidth?: number;
+  // Labels of the rows it lines up with, instead of a fixed width.
+  alignWith?: string[];
   // The label takes the free space and the value sits on the right.
   wideLabel?: boolean;
   // Given when the row unfolds something: points down or up.
   expanded?: boolean;
   // The value is something to press ("Changer") rather than a value.
   accent?: boolean;
-  // What to read out when the value is a drawing (`left`).
+  // What to read out when the value is a drawing (`left`) or EMPTY_VALUE.
   accessibilityValue?: string;
 }) {
   const { palette } = useAppTheme();
@@ -203,26 +260,24 @@ export function LinkRow({
       onPress={onPress}
       style={({ pressed }) => [styles.row, pressed && { backgroundColor: palette.sheetSoft }]}
     >
-      <Text
-        style={
-          isFold && !value && !left && !wideLabel
-            ? [styles.value, styles.flex, { color: palette.onSurface }]
-            : [
-                styles.label,
-                wideLabel ? styles.flex : { width: labelWidth },
-                { color: palette.sheetMuted },
-              ]
-        }
-      >
-        {label}
-      </Text>
+      {wideLabel ? (
+        <Text style={[styles.label, styles.flex, { color: palette.sheetMuted }]}>{label}</Text>
+      ) : (
+        <RowLabel label={label} width={labelWidth} alignWith={alignWith} />
+      )}
       {left}
       {value !== undefined && (
         <Text
           style={[
             styles.value,
             !wideLabel && styles.flex,
-            { color: accent ? palette.kitAction : palette.onSurface },
+            {
+              color: accent
+                ? palette.kitAction
+                : value === EMPTY_VALUE
+                  ? palette.sheetMuted
+                  : palette.onSurface,
+            },
             accent && styles.accentValue,
           ]}
         >
@@ -236,6 +291,39 @@ export function LinkRow({
           color={palette.sheetMuted}
         />
       )}
+    </Pressable>
+  );
+}
+
+// Heads a card and folds the rest of it. The icon on its disc and the bold name
+// set it apart from the fields.
+export function FoldRow({
+  label,
+  icon,
+  expanded,
+  onPress,
+}: {
+  label: string;
+  icon: string;
+  expanded: boolean;
+  onPress: () => void;
+}) {
+  const { palette } = useAppTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ expanded }}
+      onPress={onPress}
+      style={({ pressed }) => [styles.row, styles.paddedRow, { opacity: pressed ? 0.5 : 1 }]}
+    >
+      <View style={[styles.foldDisc, { backgroundColor: palette.sheetSoft }]}>
+        <Icon source={icon} size={20} color={palette.kitAction} />
+      </View>
+      <Text style={[styles.value, styles.flex, styles.foldLabel, { color: palette.onSurface }]}>
+        {label}
+      </Text>
+      <Icon source={expanded ? "chevron-up" : "chevron-down"} size={22} color={palette.sheetMuted} />
     </Pressable>
   );
 }
@@ -570,7 +658,11 @@ const styles = StyleSheet.create({
   multilineRow: { alignItems: "flex-start", paddingTop: 14, paddingBottom: 12 },
   stackedRow: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 14, gap: 10 },
   label: { fontSize: 16, lineHeight: 22 },
+  alignedLabel: { flexShrink: 0 },
+  labelSizer: { height: 0, overflow: "hidden", opacity: 0 },
   value: { fontSize: 17, lineHeight: 23 },
+  foldDisc: { width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center" },
+  foldLabel: { fontWeight: "600" },
   accentValue: { fontSize: 16, textAlign: "right" },
   hint: { fontSize: 14, lineHeight: 19, marginTop: 2 },
   input: { flex: 1, minWidth: 0, minHeight: 50, fontSize: 17, padding: 0 },

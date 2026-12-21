@@ -30,7 +30,9 @@ import {
   ColorDot,
   ControlRow,
   DangerButton,
+  EMPTY_VALUE,
   FieldRow,
+  FoldRow,
   LinkRow,
   PickRow,
   PillChoice,
@@ -291,12 +293,15 @@ export function ItemSheet({
     />
   );
 
+  const labels = [t("zone.name"), t("nav.zone"), t("zone.notes")];
   const form = (
     <>
       <Card>
         <FieldRow
           key="name"
           label={t("zone.name")}
+          alignWith={labels}
+          wrap
           inputRef={nameRef}
           value={draft.name}
           onChangeText={(name) => patch({ name })}
@@ -306,6 +311,7 @@ export function ItemSheet({
         <LinkRow
           key="zone"
           label={t("nav.zone")}
+          alignWith={labels}
           left={zone && <ColorDot color={zone.color} />}
           value={zone?.name ?? ""}
           onPress={() => setView({ page: "zone" })}
@@ -313,17 +319,19 @@ export function ItemSheet({
         <FieldRow
           key="notes"
           label={t("zone.notes")}
+          alignWith={labels}
           value={draft.notes}
           onChangeText={(notes) => patch({ notes })}
-          placeholder={t("zone.notes_empty")}
+          placeholder={EMPTY_VALUE}
           multiline
         />
       </Card>
 
       <Card>
-        <LinkRow
+        <FoldRow
           key="more"
-          label={t("zone.more_options")}
+          icon="tune-variant"
+          label={t(view.moreOpen ? "zone.fewer_options" : "zone.more_options")}
           expanded={view.moreOpen}
           onPress={() => setView({ moreOpen: !view.moreOpen })}
         />
@@ -341,8 +349,8 @@ export function ItemSheet({
                 </View>
               ) : undefined
             }
-            value={!view.tagsOpen && shownTags.length === 0 ? t("season.none") : undefined}
-            accessibilityValue={shownTags.map((tag) => tag.name).join(", ")}
+            value={!view.tagsOpen && shownTags.length === 0 ? EMPTY_VALUE : undefined}
+            accessibilityValue={shownTags.map((tag) => tag.name).join(", ") || t("season.none")}
             expanded={view.tagsOpen}
             onPress={() => setView({ tagsOpen: !view.tagsOpen })}
           />
@@ -377,6 +385,7 @@ export function ItemSheet({
           <LinkRow
             key="parent"
             label={t("zone.parent_field")}
+            alignWith={labels}
             value={parentName}
             onPress={() => setView({ page: "parent" })}
           />
@@ -429,8 +438,9 @@ export function ItemSheet({
             value={
               draft.expirationDate
                 ? formatLongIso(draft.expirationDate, i18n.language)
-                : t("zone.expiration_none")
+                : EMPTY_VALUE
             }
+            accessibilityValue={draft.expirationDate ? undefined : t("zone.expiration_none")}
             onPress={openDate}
           />
         )}

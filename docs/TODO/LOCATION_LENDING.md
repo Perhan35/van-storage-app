@@ -29,6 +29,7 @@ December decisions replace the earlier design; see [section 7](#7-dropped-from-t
 | Borrower's view | Listed with their own locations, with a "Prêté par …" badge. Found by search. Left out of their backups. |
 | Owner's rights | Can keep editing the location during the loan. |
 | Return | The owner reviews the changes one card at a time (accept / refuse). |
+| Changed on both phones | The owner keeps their version, the other one, or both together (2026-12-21). |
 | Many changes | "Accept the rest" button, and the review can be paused and resumed. Conflicts are always decided by hand. |
 | End of loan | The borrower's copy is erased automatically after the return exchange. |
 | No return exchange | The borrower can erase the copy after a warning. The owner can close the loan without receiving changes. |
@@ -116,7 +117,20 @@ three-way comparison per item (snapshot / borrower's copy / owner's current data
 | present | missing | unchanged | Card: deleted |
 | missing | present | — | Card: added |
 | present | unchanged | anything | No card, the owner's version stays |
-| present | changed or missing | changed or missing | Conflict card, unless both ended up the same |
+| present | changed or missing | changed or missing | Conflict card, unless both ended up the same (the quantity aside, see below) |
+
+**Keeping both** ([merge.ts](../../src/loan/merge.ts), decided 2026-12-21). What only one of them
+changed is kept. Where both changed the same thing:
+
+- **Quantity:** both changes count. 10, then 8 on one phone and 7 on the other, makes 5. The
+  same new number on both phones is still a conflict: 10, then 8 and 8, makes 6.
+- **Notes:** one, the other, both, or a new text written from them.
+- **Tags:** whenever the two versions differ, even if only one phone changed them, the owner
+  ticks which to keep. Ticked at first: added by either, minus removed by either.
+- **Name, place, expiration, season, minimum, taken out:** the owner picks, for that line only.
+
+It isn't offered when one of them deleted the item, or when it would only give one of the two
+versions again. Nothing is locked on the owner's phone during a loan, quantities included.
 
 Compare values, not `updated_at`: the two phones' clocks may differ.
 

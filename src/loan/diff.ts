@@ -56,7 +56,7 @@ export type LoanChange = {
 
 // How one field reads, for comparing. Contents follow their group, so an item
 // inside one is only ever "in that group", whatever its zone.
-function valueOf(item: LoanItem, field: LoanField): string {
+export function valueOf(item: LoanItem, field: LoanField): string {
   switch (field) {
     case "place":
       return item.parent ? `in:${item.parent}` : `zone:${item.zone}`;
@@ -157,8 +157,14 @@ export function loanChanges(
       continue;
     }
     const ownerFields = changedFields(before, now, sent.notes);
+    // The same number on both phones is not the same change: two gone here and
+    // two gone there make four.
+    const bothCounted = fields.includes("qty") && ownerFields.includes("qty");
     const left = fields.filter(
-      (f) => (f === "notes" && !sent.notes) || valueOf(theirs, f) !== valueOf(now, f)
+      (f) =>
+        (f === "notes" && !sent.notes) ||
+        (f === "qty" && bothCounted) ||
+        valueOf(theirs, f) !== valueOf(now, f)
     );
     if (left.length === 0) continue;
     // Ticks are the state of a moment: no one wants to settle them one by one.
@@ -175,12 +181,12 @@ export function loanChanges(
       conflict,
       itemId: theirs.id,
       withIds: [],
-      // In a conflict one whole version is kept, so everything that differs shows.
+      // In a conflict one whole version can be kept, so everything that differs shows.
       fields: conflict
         ? LOAN_FIELDS.filter((f) =>
             f === "notes" && !sent.notes
               ? left.includes("notes")
-              : valueOf(theirs, f) !== valueOf(now, f)
+              : (f === "qty" && bothCounted) || valueOf(theirs, f) !== valueOf(now, f)
           )
         : left,
       sent: before,

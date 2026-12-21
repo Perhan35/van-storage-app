@@ -21,6 +21,7 @@ import {
   saveDecisions,
 } from "../../db/loans";
 import type { LoanField } from "../../loan/diff";
+import { LoanMerge, MergedItem, mergeLoanItem } from "../../loan/merge";
 import type { LoanItem } from "../../loan/payload";
 import { useAppStore } from "../../store/useAppStore";
 import { useAppTheme } from "../../theme/useAppTheme";
@@ -28,8 +29,9 @@ import { formatLongIso } from "../../utils/date";
 import { triggerLightHaptic } from "../../utils/haptics";
 import { AppSheet, AppSheetHandle } from "../sheets/base/AppSheet";
 import { showToast } from "../sheets/base/overlayStore";
-import { BigButton, Card, Headline, Muted, PickRow } from "../sheets/base/SheetUI";
+import { BigButton, Card, EMPTY_VALUE, Headline, Muted, PickRow } from "../sheets/base/SheetUI";
 import { InfoRow, Outcome, ProgressBar } from "./LoanUI";
+import { MergeCard } from "./MergeCard";
 
 // How far a card has to be dragged to count as an answer.
 const SWIPE_DISTANCE = 90;
@@ -52,6 +54,8 @@ export function LoanReviewSheet({ open, loanId, onClose }: Props) {
   // How many decisions each press made, for taking back as many.
   const presses = useRef<number[]>([]);
   const [zoneId, setZoneId] = useState<string | null>(null);
+  // How the owner wants both versions of the current card put together.
+  const [merge, setMerge] = useState<LoanMerge>(NO_MERGE);
   // Decisions are written one after the other, the last one wins.
   const writing = useRef<Promise<void>>(Promise.resolve());
 
@@ -66,6 +70,7 @@ export function LoanReviewSheet({ open, loanId, onClose }: Props) {
     setPending([]);
     presses.current = [];
     setZoneId(null);
+    setMerge(NO_MERGE);
     getLoanReview(loanId)
       .then((loaded) => {
         if (!current) return;
@@ -95,6 +100,7 @@ export function LoanReviewSheet({ open, loanId, onClose }: Props) {
   const remember = (next: LoanDecision[]) => {
     setPending(next);
     setZoneId(null);
+    setMerge(NO_MERGE);
     if (!loanId) return;
     writing.current = writing.current
       .then(() => saveDecisions(loanId, next))
@@ -111,6 +117,28 @@ export function LoanReviewSheet({ open, loanId, onClose }: Props) {
     remember([
       ...pending,
       { key: card.key, accept, ...(accept && card.needsZone && zoneId ? { zoneId } : null) },
+    ]);
+  };
+
+  const merged =
+    review && card?.conflict ? mergeLoanItem(card, review.notesSent, merge) : null;
+  const mergeReady =
+    !!merged &&
+    merged.asked.every((f) => merge.picks[f]) &&
+    // The owner's own place may well still be there.
+    !(card?.needsZone && merged.fields.includes("place") && !zoneId);
+  const rewritten =
+    !!merged?.notes &&
+    merge.notes !== undefined &&
+    !Object.values(merged.notes).includes(merge.notes);
+
+  const keepBoth = () => {
+    if (!card || !mergeReady) return;
+    triggerLightHaptic();
+    presses.current.push(1);
+    remember([
+      ...pending,
+      { key: card.key, accept: true, merge, ...(card.needsZone && zoneId ? { zoneId } : null) },
     ]);
   };
 
@@ -186,6 +214,11 @@ export function LoanReviewSheet({ open, loanId, onClose }: Props) {
             review={review}
             blocked={blocked}
             onPick={decide}
+            merged={merged}
+            merge={merge}
+            onChangeMerge={setMerge}
+            mergeReady={mergeReady}
+            onKeepBoth={keepBoth}
           />
         ) : (
           <SwipeCard key={card.key} ref={swipe} canAccept={!blocked} onDecide={decide}>
@@ -249,6 +282,15 @@ export function LoanReviewSheet({ open, loanId, onClose }: Props) {
       onClose={finish}
       title={review ? t("loan.review_title", { name: review.person }) : ""}
       leave={review && !card ? "none" : "later"}
+      // Only a note written by hand is worth a question: the rest is a tap away.
+      guard={{
+        dirty: rewritten,
+        canSave: mergeReady,
+        onSave: () => {
+          keepBoth();
+          void sheet.current?.close();
+        },
+      }}
       primary={
         review && !card
           ? { label: t("loan.finish"), onPress: () => void sheet.current?.close() }
@@ -262,6 +304,7 @@ export function LoanReviewSheet({ open, loanId, onClose }: Props) {
 }
 
 const NO_ZONES: never[] = [];
+const NO_MERGE: LoanMerge = { picks: {} };
 
 // The location leaves the list of loans, not the phone: its name stays.
 function usePlaceName(location: Location | undefined): string {
@@ -388,7 +431,6 @@ function AnswerButton({
 function useFieldText(review: LoanReview) {
   const { t, i18n } = useTranslation();
   return (item: LoanItem, field: LoanField): string => {
-    const nothing = t("loan.nothing");
     switch (field) {
       case "name":
         return item.name;
@@ -402,21 +444,27 @@ function useFieldText(review: LoanReview) {
           ? t("loan.out_pieces", { count: item.outCount, total: item.qty })
           : t("loan.yes");
       case "notes":
-        return item.notes || nothing;
+        return item.notes || EMPTY_VALUE;
       case "exp":
-        return item.exp ? formatLongIso(item.exp, i18n.language) : nothing;
+        return item.exp ? formatLongIso(item.exp, i18n.language) : EMPTY_VALUE;
       case "season":
-        return t(`season.${item.season}`);
+        return item.season === "none" ? EMPTY_VALUE : t(`season.${item.season}`);
       case "min":
-        return item.min === null ? nothing : String(item.min);
+        return item.min === null ? EMPTY_VALUE : String(item.min);
       case "buy":
         return t(item.buy ? "loan.yes" : "loan.no");
       case "checked":
         return t(item.checked ? "loan.yes" : "loan.no");
       case "tags":
-        return item.tags.map((key) => review.tagNames.get(key) ?? key).join(", ") || nothing;
+        return item.tags.map((key) => review.tagNames.get(key) ?? key).join(", ") || EMPTY_VALUE;
     }
   };
+}
+
+// The same text for a screen reader, which can't make sense of a lone dash.
+function useSpoken() {
+  const { t } = useTranslation();
+  return (text: string) => (text === EMPTY_VALUE ? t("loan.nothing") : text);
 }
 
 function placeOf(item: LoanItem, review: LoanReview): string {
@@ -450,6 +498,7 @@ function ChangeCard({ card, review }: { card: ReviewCard; review: LoanReview }) 
   const { t } = useTranslation();
   const { palette } = useAppTheme();
   const textOf = useFieldText(review);
+  const spoken = useSpoken();
   const item = card.theirs ?? card.mine;
   if (!item) return null;
 
@@ -482,6 +531,7 @@ function ChangeCard({ card, review }: { card: ReviewCard; review: LoanReview }) 
                 <>
                   <Text
                     numberOfLines={4}
+                    accessibilityLabel={spoken(textOf(card.mine, field))}
                     style={[styles.oldValue, { color: palette.sheetMuted, backgroundColor: palette.sheetBackground }]}
                   >
                     {textOf(card.mine, field)}
@@ -491,6 +541,7 @@ function ChangeCard({ card, review }: { card: ReviewCard; review: LoanReview }) 
               )}
               <Text
                 numberOfLines={4}
+                accessibilityLabel={spoken(textOf(item, field))}
                 style={[styles.newValue, { color: palette.onSurface, backgroundColor: palette.sheetSoft }]}
               >
                 {textOf(item, field)}
@@ -515,22 +566,33 @@ function ChangeCard({ card, review }: { card: ReviewCard; review: LoanReview }) 
   );
 }
 
-// Both versions, one to keep.
+// Both versions: one to keep, or the two put together.
 function ConflictCards({
   card,
   review,
   blocked,
   onPick,
+  merged,
+  merge,
+  onChangeMerge,
+  mergeReady,
+  onKeepBoth,
 }: {
   card: ReviewCard;
   review: LoanReview;
   // Theirs has nowhere to go until a zone is chosen.
   blocked: boolean;
   onPick: (theirs: boolean) => void;
+  merged: MergedItem | null;
+  merge: LoanMerge;
+  onChangeMerge: (merge: LoanMerge) => void;
+  mergeReady: boolean;
+  onKeepBoth: () => void;
 }) {
   const { t } = useTranslation();
   const { palette } = useAppTheme();
   const textOf = useFieldText(review);
+  const spoken = useSpoken();
   const name = (card.mine ?? card.sent ?? card.theirs)?.name ?? "";
   // A tap meant for the card before doesn't choose a version here.
   const ready = useRef(false);
@@ -544,16 +606,18 @@ function ConflictCards({
   const version = (label: string, item: LoanItem | null, theirs: boolean) => {
     // Facing a deletion, there is nothing to compare field by field.
     const fields = card.mine && card.theirs ? card.fields : [];
-    const lines = !item
-      ? [t("loan.deleted_value")]
-      : fields.length === 0
-        ? [t("loan.kept_value"), placeOf(item, review)]
-        : fields.map((field) => `${t(`loan.field_${field}`)} : ${textOf(item, field)}`);
+    const linesWith = (show: (text: string) => string) =>
+      !item
+        ? [t("loan.deleted_value")]
+        : fields.length === 0
+          ? [t("loan.kept_value"), placeOf(item, review)]
+          : fields.map((field) => `${t(`loan.field_${field}`)} : ${show(textOf(item, field))}`);
+    const lines = linesWith((text) => text);
     const disabled = theirs && blocked;
     return (
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={[label, ...lines].join(", ")}
+        accessibilityLabel={[label, ...linesWith(spoken)].join(", ")}
         accessibilityState={{ disabled }}
         disabled={disabled}
         onPress={() => ready.current && onPick(theirs)}
@@ -585,6 +649,23 @@ function ConflictCards({
         {version(t("loan.mine"), card.mine, false)}
         {version(t("loan.theirs", { name: review.person }), card.theirs, true)}
       </View>
+      {merged?.useful && card.sent && card.mine && card.theirs && (
+        <MergeCard
+          sent={card.sent}
+          mine={card.mine}
+          theirs={card.theirs}
+          fields={card.fields}
+          merged={merged}
+          merge={merge}
+          onChange={onChangeMerge}
+          person={review.person}
+          tagNames={review.tagNames}
+          textOf={textOf}
+          spoken={spoken}
+          disabled={!mergeReady}
+          onKeepBoth={() => ready.current && onKeepBoth()}
+        />
+      )}
     </View>
   );
 }

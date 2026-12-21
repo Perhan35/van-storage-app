@@ -98,7 +98,7 @@ sample data.
 ### Item (add and edit)
 - Always visible: **Nom**, **Zone**, **Notes**. The notes field grows with its text, and
   the sheet grows with it.
-- Folded under **Plus d'options**, open from the start when one of them is filled:
+- Folded under **Plus d'options** (icon on a blue disc, bold; reads **Moins d'options** once open), open from the start when one of them is filled:
   - **Dans** (the item it is stored in)
   - **Quantité**
   - **Mettre dans Courses quand il en reste peu**, with its "Quand il en reste" stepper

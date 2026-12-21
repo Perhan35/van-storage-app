@@ -4,7 +4,15 @@ import { useTranslation } from "react-i18next";
 import { KitSeason, WantedItem } from "../../db/database";
 import { useDraft } from "../../hooks/useDraft";
 import { AppSheet, AppSheetHandle } from "./base/AppSheet";
-import { Card, DangerButton, FieldRow, Muted, PillChoice, StackedRow } from "./base/SheetUI";
+import {
+  Card,
+  DangerButton,
+  EMPTY_VALUE,
+  FieldRow,
+  Muted,
+  PillChoice,
+  StackedRow,
+} from "./base/SheetUI";
 import { useSheetAction } from "./base/useSheetAction";
 import { SeasonBadge } from "../SeasonBadge";
 
@@ -33,6 +41,7 @@ export function WantedItemSheet({ open, item, defaultSeason, onClose, onSave, on
     notes: item?.notes ?? "",
   }));
 
+  const labels = [t("zone.name"), t("zone.notes")];
   const canSave = draft.name.trim().length > 0;
   const save = () => {
     if (!canSave) return;
@@ -54,6 +63,8 @@ export function WantedItemSheet({ open, item, defaultSeason, onClose, onSave, on
         <FieldRow
           key="name"
           label={t("zone.name")}
+          alignWith={labels}
+          wrap
           inputRef={nameRef}
           value={draft.name}
           onChangeText={(name) => patch({ name })}
@@ -62,9 +73,10 @@ export function WantedItemSheet({ open, item, defaultSeason, onClose, onSave, on
         <FieldRow
           key="notes"
           label={t("zone.notes")}
+          alignWith={labels}
           value={draft.notes}
           onChangeText={(notes) => patch({ notes })}
-          placeholder={t("zone.notes_empty")}
+          placeholder={EMPTY_VALUE}
           multiline
         />
         <StackedRow key="season" label={t("kit.wanted_season")}>
