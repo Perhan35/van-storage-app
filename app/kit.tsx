@@ -143,12 +143,16 @@ export default function KitScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.highlightWantedId, data]);
 
+  // The location this kit is for; none when it covers them all.
+  const scopeName = isGlobalView
+    ? undefined
+    : locations.find((l) => l.id === scopeLocationId)?.name;
+
   useEffect(() => {
-    const name = locations.find((l) => l.id === scopeLocationId)?.name;
     navigation.setOptions({
-      title: isGlobalView || !name ? t("kit.title") : t("kit.title_named", { name }),
+      title: scopeName ? t("kit.title_named", { name: scopeName }) : t("kit.title"),
     });
-  }, [navigation, isGlobalView, scopeLocationId, locations, t]);
+  }, [navigation, scopeName, t]);
 
   const kit = useMemo(() => {
     // Wanted items belong to no location (they have no zone yet), so they
@@ -253,8 +257,14 @@ export default function KitScreen() {
   const showBanner = season === seasonMode && kit.oppositeInVan.length > 0 && filter === null;
 
   const tiles: { group: Group; icon: string; color: string; count: number; label: string }[] = [
-    { group: "van", icon: "van-utility", color: palette.kitVan, count: kit.van.length, label: t("kit.tile_van") },
-    { group: "home", icon: "home-outline", color: palette.kitHome, count: kit.home.length, label: t("kit.tile_home") },
+    {
+      group: "van",
+      icon: "check",
+      color: palette.kitVan,
+      count: kit.van.length,
+      label: scopeName ? t("kit.tile_van_named", { name: scopeName }) : t("kit.tile_van"),
+    },
+    { group: "home", icon: "export", color: palette.kitHome, count: kit.home.length, label: t("kit.tile_home") },
     {
       group: "missing",
       icon: "cart-outline",
@@ -347,8 +357,9 @@ export default function KitScreen() {
               <View style={styles.bannerRow}>
                 <SeasonBadge season={oppositeSeason} size={24} />
                 <Text variant="bodyMedium" style={styles.bannerText}>
-                  {t(`kit.banner_${oppositeSeason}`, {
+                  {t(`kit.banner_${oppositeSeason}${scopeName ? "_named" : ""}`, {
                     count: kit.oppositeInVan.length,
+                    name: scopeName,
                     names: bannerNames,
                   })}
                 </Text>
@@ -400,7 +411,12 @@ export default function KitScreen() {
           <>
             {shows("van") && (
               <>
-                {sectionHeader(t("kit.section_van", { count: kit.van.length }))}
+                {sectionHeader(
+                  t(scopeName ? "kit.section_van_named" : "kit.section_van", {
+                    count: kit.van.length,
+                    name: scopeName,
+                  })
+                )}
                 {kit.van.length === 0 && filter === "van" && groupEmpty}
                 {kit.van.map((item) => (
                   <View key={item.id} style={{ backgroundColor: palette.surface }}>
@@ -438,7 +454,7 @@ export default function KitScreen() {
                       description={t("kit.home_place", { place: placeOf(item) })}
                       onPress={() => openItem(item)}
                       left={(props) => (
-                        <List.Icon {...props} icon="home-outline" color={palette.kitHome} />
+                        <List.Icon {...props} icon="export" color={palette.kitHome} />
                       )}
                       right={() => (
                         <Button

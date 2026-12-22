@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Platform, StyleSheet, Text, View } from "react-native";
 import type { TextInputInstance } from "react-native";
 import { Icon } from "react-native-paper";
@@ -160,6 +160,9 @@ export function ItemSheet({
     // Date being picked on its page, kept only once confirmed.
     pickedDate: string;
     androidPicker: boolean;
+    // The last barcode scanned in this form, and the name of the item that has
+    // it in the app, if any.
+    scan: { knownName: string } | null;
   }>(open, () => ({
     page: null,
     moreOpen: item
@@ -174,6 +177,7 @@ export function ItemSheet({
     customReminder: !!item && !REMINDER_PRESETS.includes(item.reminder_days),
     pickedDate: "",
     androidPicker: false,
+    scan: null,
   }));
 
   const scanning = open && view.page === "barcode";
@@ -185,32 +189,61 @@ export function ItemSheet({
   const purchaseItem = useAppStore((s) => s.purchaseItem);
 
   // A new product without a name yet: maybe the internet knows it (see
-  // lookupProductName). Never over what the user has typed meanwhile.
+  // lookupProductName). When there is already a name, typed or saved before, it
+  // is only suggested.
   const latestDraft = useRef(draft);
   latestDraft.current = draft;
-  const newBarcode = open && !item ? draft.barcode : null;
+  // The last name that came from a barcode rather than from the user: scanning
+  // another product replaces it.
+  const scannedName = useRef("");
+  useEffect(() => {
+    // Given back by this form (`values`), it may have been typed.
+    if (open) scannedName.current = (!item && !start?.values && start?.name) || "";
+    // Only as the sheet opens, like the draft.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  const fillName = useCallback(
+    (name: string) => {
+      scannedName.current = name;
+      patch({ name });
+    },
+    [patch]
+  );
+  const editing = item !== null;
+  const nameIsKept = useCallback(() => {
+    const name = latestDraft.current.name.trim();
+    return editing || (name !== "" && name !== scannedName.current.trim());
+  }, [editing]);
+  const { scan } = view;
+  // One saved before was looked up in its time.
+  const newBarcode = open && (!editing || scan) ? draft.barcode : null;
   // Null while asking.
   const [lookup, setLookup] = useState<ProductLookup | null>(NO_LOOKUP);
+  // A name to use with one press, until it is.
+  const [suggestion, setSuggestion] = useState("");
   useEffect(() => {
     setLookup(NO_LOOKUP);
-    if (!newBarcode || latestDraft.current.name.trim()) return;
+    setSuggestion("");
+    if (!newBarcode) return;
+    if (scan?.knownName) {
+      if (nameIsKept()) setSuggestion(scan.knownName);
+      return;
+    }
+    // Named already, by the app or before this form was opened again.
+    if (latestDraft.current.name.trim() && (!scan || !nameIsKept())) return;
     let cancelled = false;
     setLookup(null);
     lookupProductName(newBarcode).then((answer) => {
       if (cancelled) return;
-      const { name, uncertain } = answer;
-      // Typed meanwhile: what the internet says no longer matters.
-      if (latestDraft.current.name.trim()) {
-        setLookup(NO_LOOKUP);
-        return;
-      }
       setLookup(answer);
-      if (name && !uncertain) patch({ name });
+      if (!answer.name) return;
+      if (answer.uncertain || nameIsKept()) setSuggestion(answer.name);
+      else fillName(answer.name);
     });
     return () => {
       cancelled = true;
     };
-  }, [newBarcode, patch]);
+  }, [newBarcode, scan, fillName, nameIsKept]);
 
   // What the item could be stored inside, in the zone it is going to.
   const [zoneItems, setZoneItems] = useState<Item[]>([]);
@@ -332,38 +365,45 @@ export function ItemSheet({
   // more of it than a second item.
   const handleBarcode = async (barcode: string) => {
     back();
-    if (!item) {
-      try {
-        const [known] = await findItemsByBarcode(barcode, zones[0]?.location_id ?? null);
-        if (known) {
-          const answer = await ask({
-            title: t("scan.known_title"),
-            message: `${known.name}\n${placeOfItem(known, locations.length > 1)}`,
-            buttons: [
-              { key: "add", label: t("scan.known_add"), tone: "primary" },
-              { key: "create", label: t("scan.known_create"), tone: "plain" },
-              { key: "cancel", label: t("map.cancel"), tone: "plain" },
-            ],
-            cancelKey: "cancel",
+    let knownName = "";
+    try {
+      // An item already there only gets the code.
+      const [known] = item
+        ? []
+        : await findItemsByBarcode(barcode, zones[0]?.location_id ?? null);
+      if (known) {
+        const answer = await ask({
+          title: t("scan.known_title"),
+          message: `${known.name}\n${placeOfItem(known, locations.length > 1)}`,
+          buttons: [
+            { key: "add", label: t("scan.known_add"), tone: "primary" },
+            { key: "create", label: t("scan.known_create"), tone: "plain" },
+            { key: "cancel", label: t("map.cancel"), tone: "plain" },
+          ],
+          cancelKey: "cancel",
+        });
+        if (answer === "cancel") return;
+        if (answer === "add") {
+          run(async () => {
+            const undo = await purchaseItem(known.id, 1, true, false);
+            const text = t("scan.added", { name: known.name, count: known.quantity + 1 });
+            return () => showToast(text, () => void undo());
           });
-          if (answer === "cancel") return;
-          if (answer === "add") {
-            run(async () => {
-              const undo = await purchaseItem(known.id, 1, true, false);
-              const text = t("scan.added", { name: known.name, count: known.quantity + 1 });
-              return () => showToast(text, () => void undo());
-            });
-            return;
-          }
-          if (!latestDraft.current.name.trim()) patch({ name: known.name });
-        } else if (!latestDraft.current.name.trim()) {
-          await offerProductLookup();
+          return;
         }
-      } catch (e) {
-        console.warn("Looking the barcode up failed", e);
+        knownName = known.name;
+      } else {
+        await offerProductLookup();
       }
+    } catch (e) {
+      console.warn("Looking the barcode up failed", e);
     }
+    // Another product: the name of the one scanned before goes, even when there
+    // is none to put instead yet (see the lookup above).
+    const another = barcode !== latestDraft.current.barcode;
+    if (!nameIsKept() && (another || !latestDraft.current.name.trim())) fillName(knownName);
     patch({ barcode });
+    setView({ scan: { knownName } });
   };
   const pages: Record<Page, string> = {
     zone: t("nav.zone"),
@@ -409,13 +449,13 @@ export function ItemSheet({
     />
   );
 
-  // A name that is only suggested, as long as there is no other.
-  const suggested = lookup?.uncertain && !draft.name.trim() ? lookup.name : "";
+  const suggested =
+    suggestion.toLowerCase() === draft.name.trim().toLowerCase() ? "" : suggestion;
   // The barcode itself is folded away under the options: this says that the scan
-  // worked, and why the name is still empty.
+  // worked, and why it gave no name.
   const lookupText = !lookup
     ? t("scan.looking")
-    : lookup.missing && !draft.name.trim()
+    : lookup.missing
       ? t(`scan.${lookup.missing}`)
       : "";
 
@@ -438,7 +478,10 @@ export function ItemSheet({
             <SuggestionChip
               label={suggested}
               accessibilityLabel={t("scan.use_name", { name: suggested })}
-              onPress={() => patch({ name: suggested })}
+              onPress={() => {
+                fillName(suggested);
+                setSuggestion("");
+              }}
             />
           )}
         </View>

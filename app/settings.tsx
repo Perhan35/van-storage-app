@@ -1066,7 +1066,7 @@ export default function SettingsScreen() {
                       },
                       {
                         key: "add",
-                        icon: "van-utility",
+                        icon: "tray-arrow-down",
                         color: palette.kitVan,
                         count: changeover?.toAdd.length ?? null,
                         label: t("changeover.to_add"),
