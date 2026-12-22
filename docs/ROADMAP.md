@@ -18,7 +18,7 @@ notifications, five languages. What's missing is visible in the data model:
 | One classification axis only | A zone says *where*. Nothing says *what*. Tools scattered across four zones are unfindable except by text search. |
 | Import replaces, never merges | Two phones in one household can't share an inventory — the last import destroys the other's work. |
 | Deep links unused | Routing already works; nothing produces or consumes links. |
-| No barcode input | Every item is typed by hand. |
+| ~~No barcode input~~ | Built, see step 6. |
 
 Deliberately out of scope for now, not rejected: photos, weight & payload budget,
 packing lists, statistics, PDF export, loan tracking, activity log.
@@ -362,9 +362,15 @@ context menus, using React Native's built-in `Share` (no new dependency) or
 
 ### 5.4 Quick actions (long-press the app icon)
 
-"Add item", "Search", "Expiring items". Needs `expo-quick-actions` (third-party, not
-installed) plus a native rebuild. The actions navigate to routes that already exist.
-**Low effort, real value** — the best return in this step.
+**Built 2026-12-22**, not yet tried on a phone: "Add item", "Search", "Expiring soon", "Shopping".
+
+- Own native module, [modules/app-shortcuts](../modules/app-shortcuts), rather than
+  `expo-quick-actions`: on iOS that one loses a shortcut pressed while the app is closed, because
+  the app starts through a scene delegate. Ours keeps it until JavaScript asks.
+- [AppShortcuts.tsx](../src/shortcuts/AppShortcuts.tsx) waits for the end of the startup animation,
+  leaves what is open (asking about unsaved changes), then opens the screen or sheet.
+- Search and Shopping cover every location. "Add item" goes to the location used last.
+- Needs a native rebuild: `npx expo prebuild --platform ios` before an iPhone build.
 
 ### 5.5 Widgets: blocked on iOS by the project's signing
 
@@ -390,6 +396,13 @@ platforms, and blocked on iOS by an account constraint rather than by code.
 ---
 
 ## Step 6 — Barcode scanning
+
+> **Built 2026-12-22**: uses A, B, C and E, from the search screen and the item form
+> ([app/scan.tsx](../app/scan.tsx), [src/components/scan/](../src/components/scan/)).
+> E went in despite the verdict in 6.3, as the optional setting it describes: off by
+> default, a 5-second limit, and "name it yourself" when nothing is found. **D, the QR
+> labels, is left for later.** Not tried on a phone yet. The rest of this step is the
+> original analysis.
 
 ### 6.1 The shared building block
 

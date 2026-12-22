@@ -1,6 +1,7 @@
 import { deflateSync, inflateSync, strFromU8, strToU8 } from "fflate";
 import type { LocationLabels, Season, Zone } from "../db/database";
 import type { Outline } from "../db/templates";
+import { normalizeBarcode } from "../utils/barcode";
 import { sanitizeHex, DEFAULT_ZONE_COLOR } from "../utils/color";
 import { sanitizeReminderDays } from "../utils/reminder";
 import { sanitizeMinQuantity, sanitizeOutCount, sanitizeQuantity } from "../utils/shopping";
@@ -47,6 +48,9 @@ export type LoanItem = {
   remind: number;
   // Keys of `tags` below, sorted.
   tags: string[];
+  // Missing, not null, from a phone with an app older than barcodes (see
+  // loanChanges).
+  barcode?: string | null;
 };
 
 export type LoanTag = { key: string; name: string; color: string; icon: string };
@@ -192,6 +196,7 @@ export function parsePayload(raw: unknown): LoanPayload {
       tags: Array.isArray(item.tags)
         ? [...new Set(item.tags.filter((k): k is string => tagKeys.has(k as string)))].sort()
         : [],
+      barcode: item.barcode === undefined ? undefined : normalizeBarcode(item.barcode),
     };
     byId.set(id, parsed);
     items.push(parsed);

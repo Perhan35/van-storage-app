@@ -22,7 +22,9 @@ The app was built specifically for a **Citroën Jumpy / T&T Vans Aventourer** co
 - **Push notification reminders** — local notifications are scheduled automatically ahead of each item's expiration date (device build only, not on web or in Expo Go)
 - **Swipe actions** — swipe items left/right in zone and search views to toggle out-of-van status or (in checklist zones) checked status
 - **Search** — full-text search across item names and notes, with the same swipe actions as the zone view
-- **Local-first storage** — everything lives in a local SQLite database on the device, no account, no cloud, no network required
+- **Barcode scanning** — scan a product from the search screen: the app shows where it is, with buttons to open it, add one more, or take it out / put it back, then goes on to the next product. A product it doesn't know becomes a new item, or gives its barcode to an existing one. The digits can also be typed. The new-item form has the same scanner at its top right. If you agree (it asks once, and there is a switch in Settings), the app looks up the name of an unknown product on [Open Food Facts](https://world.openfoodfacts.org/)
+- **App icon shortcuts** — long-press the app icon to add an item, search, see what expires, or open the shopping list
+- **Local-first storage** — everything lives in a local SQLite database on the device, no account, no cloud, no network required (only the optional product name lookup goes online)
 - **Backup / restore** — export and import the full inventory as JSON, for transferring between devices or keeping snapshots. A switch in Settings protects the files with a password, which the phone remembers (iPhone and Android; on the web a protected backup can be opened but not made). A forgotten password can't be recovered
 - **Lending a location** — lend any location to someone nearby: pick the zones, they scan the QR code on your phone (or you pick their name and compare four digits), and their phone gets a copy over Bluetooth, with no internet. They can change its items, not its plan. When it comes back you accept or refuse each change, one card at a time, and their copy is erased (iPhone and Android, not on the web; see [docs/TODO/LOCATION_LENDING.md](docs/TODO/LOCATION_LENDING.md))
 - **Light / dark / auto theme** — follows the device theme by default, overridable from Settings
@@ -130,7 +132,7 @@ my-inventory-app/
 Four tables, defined in [src/db/schema.ts](src/db/schema.ts):
 
 - **zones** — `id`, `name`, `color`, `geometry` (JSON: `{type, x, y, w, h}` in SVG coordinates), `sort_order`, `fill_opacity`, `checklist` (0/1), `shop_unchecked` (0/1: unchecked items go to the shopping list), timestamps
-- **items** — `id`, `name`, `zone_id` (FK, cascade delete), `notes`, `out_of_van` (0/1), `season` (`summer` / `winter` / `none`), `checked` (0/1), `expiration_date`, `reminder_days`, `quantity`, `min_quantity` (null = not tracked), `to_buy` (0/1), timestamps
+- **items** — `id`, `name`, `zone_id` (FK, cascade delete), `notes`, `out_of_van` (0/1), `season` (`summer` / `winter` / `none`), `checked` (0/1), `expiration_date`, `reminder_days`, `quantity`, `min_quantity` (null = not tracked), `to_buy` (0/1), `barcode` (null = none; not unique, the same product can be in several zones), timestamps
 - **wanted_items** — `id`, `name`, `season` (`summer` / `winter`), `notes`, timestamps — things still needed for a season kit; no zone until "Got it" turns one into an item
 - **loans** — `id`, `role` (`lent` / `borrowed`), `location_id` (FK, cascade delete), `person`, the key agreed when lending, what was sent, and on the owner's phone what came back and the decisions made so far
 - **preferences** — simple `key`/`value` store for app-level settings (theme mode, season mode, reminders enabled, etc.)

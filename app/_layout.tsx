@@ -16,6 +16,7 @@ import { HeaderBubble } from "../src/components/HeaderBubble";
 import { HeaderIcon } from "../src/components/HeaderIcon";
 import { MapHeaderIcons } from "../src/components/MapHeaderIcons";
 import { SheetRoot } from "../src/components/sheets/base/AppSheet";
+import { AppShortcuts } from "../src/shortcuts/AppShortcuts";
 import i18n from "../src/i18n";
 
 // Keep the native splash up until AnimatedSplash has drawn its identical copy
@@ -234,6 +235,10 @@ export default function RootLayout() {
               options={{ title: t("nav.search") }}
             />
             <Stack.Screen
+              name="scan"
+              options={{ title: t("scan.title") }}
+            />
+            <Stack.Screen
               name="out-of-van"
               // Fallback shown only before the screen sets its own dynamic
               // title (location name vs. the all-locations overview label).
@@ -265,6 +270,7 @@ export default function RootLayout() {
             />
           </Stack>
         </SheetRoot>
+        <AppShortcuts />
         <OnboardingTutorial />
         <AnimatedSplash ready={startupDone} onDone={setSplashDone} />
       </PaperProvider>

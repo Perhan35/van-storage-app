@@ -4,7 +4,7 @@ import type { TextInputInstance } from "react-native";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { useTranslation } from "react-i18next";
 import { Item, ItemInput, Season, ZoneWithCount } from "../../db/database";
-import { listItemsForZone } from "../../db/repository";
+import { findItemsByBarcode, listItemsForZone } from "../../db/repository";
 import { useDraft } from "../../hooks/useDraft";
 import { useAppStore } from "../../store/useAppStore";
 import { useAppTheme } from "../../theme/useAppTheme";
@@ -16,14 +16,18 @@ import {
   indexById,
   parentOptions,
 } from "../../utils/itemTree";
+import { lookupProductName, offerProductLookup, ProductLookup } from "../../utils/productLookup";
 import { DEFAULT_REMINDER_DAYS, MAX_REMINDER_DAYS, reminderDate } from "../../utils/reminder";
 import { EMPTY_TAGS, toggleTagId } from "../../utils/tags";
 import { SeasonBadge } from "../SeasonBadge";
 import { Stepper } from "../Stepper";
 import { TagActionChip, TagChip } from "../TagChip";
 import { TagDisc } from "../TagDisc";
+import { ProductScanner } from "../scan/ProductScanner";
+import { placeOfItem } from "../scan/ScannedItemCard";
 import { AppSheet, AppSheetHandle } from "./base/AppSheet";
 import { CalendarCard } from "./base/CalendarCard";
+import { ask, showToast } from "./base/overlayStore";
 import {
   Card,
   Chip,
@@ -36,6 +40,8 @@ import {
   LinkRow,
   PickRow,
   PillChoice,
+  SectionTitle,
+  Muted,
   StackedRow,
   SwitchRow,
 } from "./base/SheetUI";
@@ -50,8 +56,12 @@ type Props = {
   onClose: () => void;
   // The item being edited, null for a new one.
   item: Item | null;
-  // The zones it can go in: those of its own location.
+  // The zones it can go in: those of its own location, or of several for a new
+  // item.
   zones: ZoneWithCount[];
+  // A new item made from a scanned product. Its zone is then left to choose,
+  // which is all there is to do when the name is known.
+  start?: { barcode: string; name: string };
   // Where a new item goes unless the user says otherwise.
   initialZoneId?: string;
   initialParentId?: string | null;
@@ -72,10 +82,11 @@ type Draft = {
   reminderDays: number;
   quantity: number;
   minQuantity: number | null;
+  barcode: string | null;
   tagIds: string[];
 };
 
-type Page = "zone" | "parent" | "date";
+type Page = "zone" | "parent" | "date" | "barcode";
 
 const REMINDER_PRESETS = [0, 3, 7, 30];
 const REMINDER_LABELS: Record<number, string> = {
@@ -87,11 +98,14 @@ const REMINDER_LABELS: Record<number, string> = {
 
 // Adds or edits an item. Everything that isn't needed most of the time is
 // folded under "Plus d'options".
+const NO_LOOKUP: ProductLookup = { name: "", missing: null };
+
 export function ItemSheet({
   open,
   onClose,
   item,
   zones,
+  start,
   initialZoneId = "",
   initialParentId = null,
   onSave,
@@ -108,7 +122,7 @@ export function ItemSheet({
   const run = useSheetAction(sheet);
 
   const { draft, initial, patch, dirty } = useDraft<Draft>(open, () => ({
-    name: item?.name ?? "",
+    name: item?.name ?? start?.name ?? "",
     notes: item?.notes ?? "",
     zoneId: item?.zone_id ?? initialZoneId,
     parentId: item ? item.parent_id ?? null : initialParentId,
@@ -117,6 +131,7 @@ export function ItemSheet({
     reminderDays: item?.reminder_days ?? DEFAULT_REMINDER_DAYS,
     quantity: item?.quantity ?? 1,
     minQuantity: item?.min_quantity ?? null,
+    barcode: item ? item.barcode : start?.barcode ?? null,
     tagIds: ((item && itemTags.get(item.id)) ?? EMPTY_TAGS).map((tag) => tag.id),
   }));
 
@@ -130,7 +145,7 @@ export function ItemSheet({
     pickedDate: string;
     androidPicker: boolean;
   }>(open, () => ({
-    page: null,
+    page: start?.name ? "zone" : null,
     moreOpen: item
       ? item.parent_id !== null ||
         item.quantity !== 1 ||
@@ -146,6 +161,37 @@ export function ItemSheet({
   }));
 
   const zone = zones.find((z) => z.id === draft.zoneId);
+
+  const locations = useAppStore((s) => s.locations);
+  const purchaseItem = useAppStore((s) => s.purchaseItem);
+
+  // A new product without a name yet: maybe the internet knows it (see
+  // lookupProductName). Never over what the user has typed meanwhile.
+  const latestDraft = useRef(draft);
+  latestDraft.current = draft;
+  const newBarcode = open && !item ? draft.barcode : null;
+  // Null while asking.
+  const [lookup, setLookup] = useState<ProductLookup | null>(NO_LOOKUP);
+  useEffect(() => {
+    setLookup(NO_LOOKUP);
+    if (!newBarcode || latestDraft.current.name.trim()) return;
+    let cancelled = false;
+    setLookup(null);
+    lookupProductName(newBarcode).then((answer) => {
+      if (cancelled) return;
+      const { name } = answer;
+      // Typed meanwhile: what the internet says no longer matters.
+      if (latestDraft.current.name.trim()) {
+        setLookup(NO_LOOKUP);
+        return;
+      }
+      setLookup(answer);
+      if (name) patch({ name });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [newBarcode, patch]);
 
   // What the item could be stored inside, in the zone it is going to.
   const [zoneItems, setZoneItems] = useState<Item[]>([]);
@@ -232,6 +278,7 @@ export function ItemSheet({
           reminderDays: draft.reminderDays,
           quantity: draft.quantity,
           minQuantity: draft.minQuantity,
+          barcode: draft.barcode,
           tagIds,
         },
       });
@@ -261,10 +308,49 @@ export function ItemSheet({
   };
 
   const back = () => setView({ page: null });
+
+  // Scanned from the form. Something the app already knows is more likely one
+  // more of it than a second item.
+  const handleBarcode = async (barcode: string) => {
+    back();
+    if (!item) {
+      try {
+        const [known] = await findItemsByBarcode(barcode, zones[0]?.location_id ?? null);
+        if (known) {
+          const answer = await ask({
+            title: t("scan.known_title"),
+            message: `${known.name}\n${placeOfItem(known, locations.length > 1)}`,
+            buttons: [
+              { key: "add", label: t("scan.known_add"), tone: "primary" },
+              { key: "create", label: t("scan.known_create"), tone: "plain" },
+              { key: "cancel", label: t("map.cancel"), tone: "plain" },
+            ],
+            cancelKey: "cancel",
+          });
+          if (answer === "cancel") return;
+          if (answer === "add") {
+            run(async () => {
+              const undo = await purchaseItem(known.id, 1, true, false);
+              const text = t("scan.added", { name: known.name, count: known.quantity + 1 });
+              return () => showToast(text, () => void undo());
+            });
+            return;
+          }
+          if (!latestDraft.current.name.trim()) patch({ name: known.name });
+        } else if (!latestDraft.current.name.trim()) {
+          await offerProductLookup();
+        }
+      } catch (e) {
+        console.warn("Looking the barcode up failed", e);
+      }
+    }
+    patch({ barcode });
+  };
   const pages: Record<Page, string> = {
     zone: t("nav.zone"),
     parent: t("zone.parent_field"),
     date: t("zone.expiration_page"),
+    barcode: t("scan.field"),
   };
 
   const trigger = draft.expirationDate
@@ -293,6 +379,26 @@ export function ItemSheet({
     />
   );
 
+  const barcodeRow = (
+    <LinkRow
+      key="barcode"
+      wideLabel
+      label={t("scan.field")}
+      value={draft.barcode ?? t("scan.field_scan")}
+      accent={!draft.barcode}
+      onPress={() => setView({ page: "barcode" })}
+    />
+  );
+
+  // The barcode itself is folded away under the options: this says that the scan
+  // worked, and why the name is still empty.
+  const lookupText = !lookup
+    ? t("scan.looking")
+    : lookup.name
+      ? t("scan.source")
+      : lookup.missing && t(`scan.${lookup.missing}`);
+  const scannedText = [`${t("scan.field")} : ${newBarcode}`, lookupText].filter(Boolean).join("\n");
+
   const labels = [t("zone.name"), t("nav.zone"), t("zone.notes")];
   const form = (
     <>
@@ -313,7 +419,8 @@ export function ItemSheet({
           label={t("nav.zone")}
           alignWith={labels}
           left={zone && <ColorDot color={zone.color} />}
-          value={zone?.name ?? ""}
+          value={zone?.name ?? t("zone.choose")}
+          accent={!zone}
           onPress={() => setView({ page: "zone" })}
         />
         <FieldRow
@@ -326,6 +433,7 @@ export function ItemSheet({
           multiline
         />
       </Card>
+      {newBarcode && <Muted style={styles.scanned}>{scannedText}</Muted>}
 
       <Card>
         <FoldRow
@@ -490,6 +598,7 @@ export function ItemSheet({
             </Text>
           </StackedRow>
         )}
+        {view.moreOpen && barcodeRow}
       </Card>
 
       {/* iPhone and web have this button on the calendar page; Android's own
@@ -500,19 +609,28 @@ export function ItemSheet({
     </>
   );
 
-  const zonePage = (
-    <Card>
-      {zones.map((z) => (
-        <PickRow
-          key={z.id}
-          label={z.name}
-          dot={z.color}
-          selected={z.id === draft.zoneId}
-          onPress={() => pickZone(z.id)}
-        />
-      ))}
-    </Card>
-  );
+  // Under the name of their location when there are several.
+  const zoneGroups = [...new Set(zones.map((z) => z.location_id))];
+  const zonePage = zoneGroups.map((locationId) => (
+    <React.Fragment key={locationId}>
+      {zoneGroups.length > 1 && (
+        <SectionTitle>{locations.find((l) => l.id === locationId)?.name ?? ""}</SectionTitle>
+      )}
+      <Card>
+        {zones
+          .filter((z) => z.location_id === locationId)
+          .map((z) => (
+            <PickRow
+              key={z.id}
+              label={z.name}
+              dot={z.color}
+              selected={z.id === draft.zoneId}
+              onPress={() => pickZone(z.id)}
+            />
+          ))}
+      </Card>
+    </React.Fragment>
+  ));
 
   const parentPage = (
     <ParentPickList
@@ -533,6 +651,21 @@ export function ItemSheet({
         onChange={(pickedDate) => setView({ pickedDate })}
       />
       {draft.expirationDate !== null && clearDate}
+    </>
+  );
+
+  const barcodePage = (
+    <>
+      <ProductScanner onCode={(code) => void handleBarcode(code)} />
+      {draft.barcode && (
+        <DangerButton
+          label={t("scan.remove")}
+          onPress={() => {
+            patch({ barcode: null });
+            back();
+          }}
+        />
+      )}
     </>
   );
 
@@ -571,8 +704,17 @@ export function ItemSheet({
             ? undefined
             : { label: t("zone.save"), onPress: save, disabled: !canSave }
       }
+      action={
+        item || start
+          ? undefined
+          : {
+              icon: "barcode-scan",
+              label: t("scan.title"),
+              onPress: () => setView({ page: "barcode" }),
+            }
+      }
       guard={{ dirty: dirty || datePending || newTag.pending, canSave, onSave: save }}
-      onWillOpen={item ? undefined : () => nameRef.current?.focus()}
+      onWillOpen={item || start?.name ? undefined : () => nameRef.current?.focus()}
     >
       {newTag.visible
         ? newTag.content
@@ -582,7 +724,9 @@ export function ItemSheet({
           ? parentPage
           : view.page === "date"
             ? datePage
-            : form}
+            : view.page === "barcode"
+              ? barcodePage
+              : form}
       {Platform.OS === "android" && view.androidPicker && (
         // A window of the system's own, above the sheet.
         <DateTimePicker
@@ -600,6 +744,7 @@ export function ItemSheet({
 }
 
 const styles = StyleSheet.create({
+  scanned: { textAlign: "center" },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   discs: {
     flexDirection: "row",

@@ -14,6 +14,7 @@ import {
 import { DEFAULT_LOCATION_ICON, LayoutTemplate, Outline } from "./templates";
 import i18n from "../i18n";
 import { DEFAULT_ZONE_COLOR, sanitizeHex } from "../utils/color";
+import { normalizeBarcode } from "../utils/barcode";
 import { normalizeForSearch, matchesSearch } from "../utils/search";
 import { toSqliteTimestamp } from "../utils/date";
 import { canAddInto, canNestInto } from "../utils/itemTree";
@@ -48,6 +49,8 @@ export const BORROWED_LOCATION_PREFIX = "loan-";
 export const TAG_SETUP_SEEN_KEY = "tagSetupSeen";
 
 // Whether backups are protected by a password (see utils/backupProtection.ts).
+export const PRODUCT_LOOKUP_KEY = "productLookup";
+
 export const BACKUP_PROTECTED_KEY = "backupProtected";
 
 export function isValidOutline(o: unknown): o is Outline {
@@ -229,7 +232,7 @@ export function insertItem(
         }
       }
       await db.runAsync(
-        "INSERT INTO items (id, name, zone_id, notes, season, expiration_date, reminder_days, quantity, min_quantity, parent_id, out_of_van) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO items (id, name, zone_id, notes, season, expiration_date, reminder_days, quantity, min_quantity, barcode, parent_id, out_of_van) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         [
           id,
           input.name,
@@ -240,6 +243,7 @@ export function insertItem(
           input.reminderDays,
           input.quantity,
           input.minQuantity,
+          input.barcode,
           targetParentId,
           outOfVan,
         ]
@@ -327,7 +331,7 @@ export function updateItem(itemId: string, input: ItemInput): Promise<void> {
   return withDb(async (db) => {
     await db.withTransactionAsync(async () => {
       await db.runAsync(
-        "UPDATE items SET name = ?, notes = ?, season = ?, expiration_date = ?, reminder_days = ?, quantity = ?, min_quantity = ?, updated_at = datetime('now') WHERE id = ?",
+        "UPDATE items SET name = ?, notes = ?, season = ?, expiration_date = ?, reminder_days = ?, quantity = ?, min_quantity = ?, barcode = ?, updated_at = datetime('now') WHERE id = ?",
         [
           input.name,
           input.notes,
@@ -336,6 +340,7 @@ export function updateItem(itemId: string, input: ItemInput): Promise<void> {
           input.reminderDays,
           input.quantity,
           input.minQuantity,
+          input.barcode,
           itemId,
         ]
       );
@@ -350,6 +355,16 @@ export function setItemQuantity(itemId: string, quantity: number): Promise<void>
     await db.runAsync(
       "UPDATE items SET quantity = ?, updated_at = datetime('now') WHERE id = ?",
       [quantity, itemId]
+    );
+  });
+}
+
+// Gives the barcode of a product to an item already there.
+export function setItemBarcode(itemId: string, barcode: string): Promise<void> {
+  return withDb(async (db) => {
+    await db.runAsync(
+      "UPDATE items SET barcode = ?, updated_at = datetime('now') WHERE id = ?",
+      [barcode, itemId]
     );
   });
 }
@@ -474,6 +489,20 @@ export function searchItems(
       })
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
   });
+}
+
+// Every item with this barcode, those of `locationId` first.
+export function findItemsByBarcode(
+  barcode: string,
+  locationId: string | null
+): Promise<SearchResultItem[]> {
+  return withDb((db) =>
+    db.getAllAsync<SearchResultItem>(
+      `${SEARCH_ITEM_QUERY} WHERE i.barcode = ?
+       ORDER BY l.id = ? DESC, l.sort_order, z.sort_order, i.name COLLATE NOCASE`,
+      [barcode, locationId ?? ""]
+    )
+  );
 }
 
 // Taking the Trousse out of the van takes everything inside it too (and
@@ -1432,6 +1461,7 @@ const DEVICE_PREFERENCES = [
   TAG_SETUP_SEEN_KEY,
   RENAME_UNDO_KEY,
   BACKUP_PROTECTED_KEY,
+  PRODUCT_LOOKUP_KEY,
 ];
 
 export function exportAllData(appVersion: string): Promise<ExportedData> {
@@ -1496,11 +1526,13 @@ export function importAllData(
       // touching a setting simply omits that key. Without clearing first,
       // INSERT OR REPLACE below would leave the device's own stale value in
       // place instead of falling back to the default the backup implies.
-      // Only two things about this device are kept: the offer to set tags up,
-      // made once, and whether its backups are protected.
-      await db.runAsync("DELETE FROM preferences WHERE key NOT IN (?, ?)", [
+      // Only three things about this device are kept: the offer to set tags up,
+      // made once, whether its backups are protected, and whether products may
+      // be looked up on the internet.
+      await db.runAsync("DELETE FROM preferences WHERE key NOT IN (?, ?, ?)", [
         TAG_SETUP_SEEN_KEY,
         BACKUP_PROTECTED_KEY,
+        PRODUCT_LOOKUP_KEY,
       ]);
 
       for (const location of rawLocations) {
@@ -1544,7 +1576,7 @@ export function importAllData(
       // its parent in the file, and the foreign key would refuse it.
       for (const item of rawItems) {
         await db.runAsync(
-          "INSERT INTO items (id, name, zone_id, notes, out_of_van, season, checked, expiration_date, reminder_days, quantity, min_quantity, to_buy, out_count, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO items (id, name, zone_id, notes, out_of_van, season, checked, expiration_date, reminder_days, quantity, min_quantity, to_buy, out_count, barcode, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
           [
             item.id as string,
             item.name as string,
@@ -1561,6 +1593,7 @@ export function importAllData(
             item.to_buy ? 1 : 0,
             // Older backups have none: null = all of it, when it is out.
             item.out_of_van ? sanitizeOutCount(item.out_count) : null,
+            normalizeBarcode(item.barcode),
             toSqliteTimestamp(item.created_at),
             toSqliteTimestamp(item.updated_at),
           ]
@@ -1625,6 +1658,8 @@ export function importAllData(
       }
 
       for (const pref of rawPreferences) {
+        // Going on the internet is this phone's own choice, never a file's.
+        if (pref.key === PRODUCT_LOOKUP_KEY) continue;
         await db.runAsync(
           "INSERT OR REPLACE INTO preferences (key, value) VALUES (?, ?)",
           [pref.key as string, pref.value as string]

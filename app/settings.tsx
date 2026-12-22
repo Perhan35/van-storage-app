@@ -181,6 +181,8 @@ export default function SettingsScreen() {
   const reconcileRemindersPermission = useAppStore((s) => s.reconcileRemindersPermission);
   const syncRemindersIfEnabled = useAppStore((s) => s.syncRemindersIfEnabled);
   const backupRemindersEnabled = useAppStore((s) => s.backupRemindersEnabled);
+  const productLookup = useAppStore((s) => s.productLookup);
+  const setProductLookup = useAppStore((s) => s.setProductLookup);
   const setBackupRemindersEnabled = useAppStore((s) => s.setBackupRemindersEnabled);
   const reloadBackupSettings = useAppStore((s) => s.reloadBackupSettings);
   const lastBackupAt = useAppStore((s) => s.lastBackupAt);
@@ -451,6 +453,7 @@ export default function SettingsScreen() {
     };
 
     await step(reloadLocations);
+    await step(useAppStore.getState().reloadZonesByLocation);
     await step(reloadTags);
     // The previously active location may not exist in the imported data
     // (it was replaced wholesale) — fall back to the first location so
@@ -983,6 +986,21 @@ export default function SettingsScreen() {
             subtitle={t(tagCount > 0 ? "tags.count" : "tags.start", { count: tagCount })}
             onPress={() => router.push("/tags")}
           />
+        </View>
+        <Divider />
+        <View style={styles.section}>
+          <Text variant="titleMedium" style={styles.sectionTitle}>
+            {t("scan.settings_title")}
+          </Text>
+          <View style={styles.switchRow}>
+            <Text variant="bodyMedium" style={styles.switchLabel}>
+              {t("scan.lookup")}
+            </Text>
+            <Switch value={!!productLookup} onValueChange={setProductLookup} />
+          </View>
+          <Text variant="bodySmall" style={{ color: palette.onSurfaceVariant }}>
+            {t("scan.lookup_hint")}
+          </Text>
         </View>
         <Divider />
         <View style={styles.section}>

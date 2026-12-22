@@ -19,7 +19,8 @@ export type LoanField =
   | "min"
   | "buy"
   | "checked"
-  | "tags";
+  | "tags"
+  | "barcode";
 
 export const LOAN_FIELDS: LoanField[] = [
   "name",
@@ -32,6 +33,7 @@ export const LOAN_FIELDS: LoanField[] = [
   "min",
   "buy",
   "tags",
+  "barcode",
   "checked",
 ];
 
@@ -111,6 +113,11 @@ export function loanChanges(
   settled: ReadonlySet<string> = new Set()
 ): LoanChange[] {
   const sentById = index(sent.items);
+  // A phone with an app older than barcodes says nothing about them: unchanged,
+  // not removed.
+  returned = returned.map((item) =>
+    item.barcode === undefined ? { ...item, barcode: sentById.get(item.id)?.barcode } : item
+  );
   const theirsById = index(returned);
   const mineById = index(mine);
   const changes: LoanChange[] = [];

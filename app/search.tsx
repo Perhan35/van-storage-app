@@ -47,8 +47,11 @@ export default function SearchScreen() {
   // scopes to the location it was opened from, or — opened from the
   // all-locations overview — searches every location.
   // "Objets sans étiquette", from the list of tags, is about all of them.
-  const { untagged } = useLocalSearchParams<{ untagged?: string }>();
-  const [isGlobalView] = useState(() => !!untagged || useAppStore.getState().overviewMode);
+  // `all`: from the shortcut on the app's icon, which no location was open for.
+  const { untagged, all } = useLocalSearchParams<{ untagged?: string; all?: string }>();
+  const [isGlobalView] = useState(
+    () => !!untagged || !!all || useAppStore.getState().overviewMode
+  );
   const tags = useAppStore((s) => s.tags);
   const itemTags = useAppStore((s) => s.itemTags);
   const [filter, setFilter] = useState<TagFilter>({ ...NO_TAG_FILTER, untagged: !!untagged });
@@ -289,6 +292,12 @@ export default function SearchScreen() {
           blurTimeout.current = setTimeout(() => setIsSearchFocused(false), 150);
         }}
         autoFocus={!untagged}
+        traileringIcon="barcode-scan"
+        traileringIconColor={palette.kitAction}
+        traileringIconAccessibilityLabel={t("scan.title")}
+        onTraileringIconPress={() =>
+          router.push(isGlobalView || !activeLocationId ? "/scan" : `/scan?location=${activeLocationId}`)
+        }
         style={styles.searchbar}
       />
       {tags.length > 0 && <TagFilterBar tags={tags} filter={filter} onChange={changeFilter} />}

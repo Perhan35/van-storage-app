@@ -457,6 +457,8 @@ function useFieldText(review: LoanReview) {
         return t(item.checked ? "loan.yes" : "loan.no");
       case "tags":
         return item.tags.map((key) => review.tagNames.get(key) ?? key).join(", ") || EMPTY_VALUE;
+      case "barcode":
+        return item.barcode ?? EMPTY_VALUE;
     }
   };
 }

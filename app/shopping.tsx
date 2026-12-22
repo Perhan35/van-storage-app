@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, ScrollView, StyleSheet, View } from "react-native";
-import { useFocusEffect, useNavigation, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { Divider, Icon, IconButton, List, Text } from "react-native-paper";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
@@ -35,10 +35,12 @@ export default function ShoppingScreen() {
   const seasonMode = useAppStore((s) => s.seasonMode);
   const itemTags = useAppStore((s) => s.itemTags);
   // Frozen at mount, like the season kit: opened from a location, the list
-  // covers that location only; opened from the overview, every location.
+  // covers that location only; opened from the overview or from the shortcut on
+  // the app's icon (`all`), every location.
+  const { all } = useLocalSearchParams<{ all?: string }>();
   const [scopeLocationId] = useState(() => {
     const { overviewMode, activeLocationId } = useAppStore.getState();
-    return overviewMode ? null : activeLocationId;
+    return overviewMode || all ? null : activeLocationId;
   });
   const setActiveLocation = useAppStore((s) => s.setActiveLocation);
   const purchaseItem = useAppStore((s) => s.purchaseItem);

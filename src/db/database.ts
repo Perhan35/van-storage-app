@@ -289,6 +289,8 @@ export type Item = {
   to_buy: number;
   // How many are out when only some are; null = all (see utils/outOfVan).
   out_count: number | null;
+  // The number of its barcode (see utils/barcode).
+  barcode: string | null;
 };
 
 export type Tag = {
@@ -310,6 +312,7 @@ export type ItemInput = {
   reminderDays: number;
   quantity: number;
   minQuantity: number | null;
+  barcode: string | null;
   // The tags put on the item itself, not those of the group it is in.
   tagIds: string[];
 };

@@ -75,6 +75,29 @@ export function LinkButton({
   );
 }
 
+// The same with an icon, for the other side of a header.
+export function IconLink({
+  icon,
+  label,
+  onPress,
+}: {
+  icon: string;
+  label: string;
+  onPress: () => void;
+}) {
+  const { palette } = useAppTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => [styles.linkButton, { opacity: pressed ? 0.5 : 1 }]}
+    >
+      <Icon source={icon} size={26} color={palette.kitAction} />
+    </Pressable>
+  );
+}
+
 // --- Cards and rows ---
 
 // Puts a line between its children, so rows can come and go freely. Each row

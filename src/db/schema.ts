@@ -140,6 +140,12 @@ export const ITEM_COLUMNS_TO_ADD: { name: string; ddl: string }[] = [
     name: "out_count",
     ddl: "ALTER TABLE items ADD COLUMN out_count INTEGER",
   },
+  {
+    // The number of the product's barcode (see utils/barcode), or null. The
+    // same product can be in two places, so it isn't unique.
+    name: "barcode",
+    ddl: "ALTER TABLE items ADD COLUMN barcode TEXT",
+  },
 ];
 
 export const LOCATION_COLUMNS_TO_ADD: { name: string; ddl: string }[] = [
@@ -192,4 +198,5 @@ export const POST_COLUMN_INDEXES: string[] = [
   `CREATE INDEX IF NOT EXISTS idx_items_expiration ON items(expiration_date);`,
   `CREATE INDEX IF NOT EXISTS idx_items_season ON items(season);`,
   `CREATE INDEX IF NOT EXISTS idx_items_parent ON items(parent_id);`,
+  `CREATE INDEX IF NOT EXISTS idx_items_barcode ON items(barcode);`,
 ];

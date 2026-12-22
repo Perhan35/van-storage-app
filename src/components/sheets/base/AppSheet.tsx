@@ -14,7 +14,7 @@ import type { TrueSheetMethods } from "@lodev09/react-native-true-sheet";
 import { useTranslation } from "react-i18next";
 import { useAppTheme } from "../../../theme/useAppTheme";
 import { OverlayHost } from "./OverlayHost";
-import { BigButton, LinkButton } from "./SheetUI";
+import { BigButton, IconLink, LinkButton } from "./SheetUI";
 import { ask, cancelQuestion, countOpenSheet, setOutsideTap } from "./overlayStore";
 
 // The only file that knows the bottom-sheet library, so it can be swapped for
@@ -38,7 +38,7 @@ export type AppSheetHandle = {
   // navigating, deleting what the sheet shows, or opening another one.
   close: () => Promise<void>;
   // Same as tapping outside: asks first if something would be lost.
-  requestClose: () => void;
+  requestClose: () => Promise<boolean>;
 };
 
 type Guard = {
@@ -60,6 +60,8 @@ type Props = {
   leave?: "cancel" | "close" | "later" | "none";
   // The large button pinned at the bottom.
   primary?: { label: string; onPress: () => void; disabled?: boolean };
+  // An icon at the top right, gone while an inner page is shown.
+  action?: { icon: string; label: string; onPress: () => void };
   // Unsaved changes. Without it the sheet always closes at once.
   guard?: Guard;
   // Set while an inner page (zone list, calendar…) replaces the form: the
@@ -90,6 +92,7 @@ export function AppSheet({
   ref,
   leave = "cancel",
   primary,
+  action,
   guard,
   page,
   draggable = true,
@@ -183,8 +186,6 @@ export function AppSheet({
     }
   }, [open, present, close]);
 
-  useEffect(() => (open ? countOpenSheet() : undefined), [open]);
-
   const handleDidDismiss = () => {
     phase.current = "closed";
     top.current = null;
@@ -199,13 +200,14 @@ export function AppSheet({
   };
 
   // Every way out of the sheet ends up here: the button at the top left, a
-  // swipe down, a tap outside, Android's back button.
-  const requestClose = useCallback(async () => {
-    if (cancelQuestion()) return;
+  // swipe down, a tap outside, Android's back button. Resolves to whether the
+  // sheet is on its way out.
+  const requestClose = useCallback(async (): Promise<boolean> => {
+    if (cancelQuestion()) return false;
     const { guard: g } = latest.current;
     if (!g?.dirty) {
       close();
-      return;
+      return true;
     }
     const answer = await ask({
       title: t("sheet.unsaved_title"),
@@ -218,7 +220,10 @@ export function AppSheet({
     });
     if (answer === "save") latest.current.guard?.onSave();
     else if (answer === "discard") close();
+    return answer !== "stay";
   }, [close, t]);
+
+  useEffect(() => (open ? countOpenSheet(requestClose) : undefined), [open, requestClose]);
 
   useImperativeHandle(ref, () => ({ close, requestClose }), [close, requestClose]);
 
@@ -291,7 +296,11 @@ export function AppSheet({
       >
         {title}
       </Text>
-      <View style={styles.side} />
+      <View style={[styles.side, styles.end]}>
+        {action && !page && (
+          <IconLink icon={action.icon} label={action.label} onPress={action.onPress} />
+        )}
+      </View>
     </View>
   );
 
@@ -380,6 +389,7 @@ const styles = StyleSheet.create({
     minHeight: 66,
   },
   side: { minWidth: 96, alignItems: "flex-start" },
+  end: { alignItems: "flex-end" },
   title: { flex: 1, textAlign: "center", fontSize: 17, fontWeight: "600" },
   // Without it, a list taller than the sheet keeps the sheet's full height below
   // the header, and its end goes past the bottom of the screen by that much

@@ -191,7 +191,7 @@ and the stop button.
       --platform ios` before an iPhone build.
 - [x] iPhone ↔ Android (2026-12-19): Android lends; iPhone lends by QR code and by first name;
       iPhone returns. The last three needed the reconnection fix, on the iPhone.
-- [ ] Android returns to the iPhone: needs an Android build with the same fix. Phones that had
-      0.11.0 must be restarted once.
+- [x] Android returns to the iPhone: works with 0.11.2 (2026-12-22). Phones that had 0.11.0 must be
+      restarted once.
 - [ ] Cut halfway, and a first use without a saved first name.
 - [ ] Move this file out of `TODO/` once it has worked on two phones.

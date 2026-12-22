@@ -111,12 +111,43 @@ export function hideToast(id: number): void {
   if (useOverlayStore.getState().toast?.id === id) useOverlayStore.setState({ toast: null });
 }
 
+// For a sheet that opens right after: the message would cover its controls.
+export function clearToast(): void {
+  useOverlayStore.setState({ toast: null });
+}
+
 export function setOutsideTap(outsideTap: OutsideTap | null): void {
   useOverlayStore.setState({ outsideTap });
 }
 
+// How to leave each open sheet, the oldest first. Resolves to false when the
+// user would rather stay.
+const openSheets = new Set<() => Promise<boolean>>();
+
 // Counts a sheet as open until the function it returns is called.
-export function countOpenSheet(): () => void {
-  useOverlayStore.setState((s) => ({ openSheets: s.openSheets + 1 }));
-  return () => useOverlayStore.setState((s) => ({ openSheets: s.openSheets - 1 }));
+export function countOpenSheet(requestClose: () => Promise<boolean>): () => void {
+  openSheets.add(requestClose);
+  useOverlayStore.setState({ openSheets: openSheets.size });
+  return () => {
+    openSheets.delete(requestClose);
+    useOverlayStore.setState({ openSheets: openSheets.size });
+  };
+}
+
+// Leaves every open sheet, asking first where something would be lost.
+// Resolves to false when one of them stays.
+export async function closeOpenSheets(): Promise<boolean> {
+  cancelQuestion();
+  if (openSheets.size === 0) return true;
+  for (const requestClose of [...openSheets].reverse()) {
+    if (openSheets.has(requestClose) && !(await requestClose())) return false;
+  }
+  // Saved and slid out. A save that failed leaves its sheet open.
+  for (let waited = 0; openSheets.size > 0; waited += 50) {
+    if (waited >= 4000) return false;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  // What a form does once closed, like showing the new item, comes first.
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  return true;
 }

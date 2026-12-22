@@ -64,6 +64,7 @@ import { LabelSide, LabelDef } from "../src/db/database";
 import { getLastItemZone } from "../src/db/preferences";
 import { listItemsWithExpiration } from "../src/db/repository";
 import { getExpirationStatus } from "../src/utils/expiration";
+import { isShortcutWaiting, useShortcutStore } from "../src/shortcuts/shortcutStore";
 import { HeaderBubble } from "../src/components/HeaderBubble";
 import { MarqueeText } from "../src/components/MarqueeText";
 import { DEFAULT_CANVAS_H, headerIconWidth } from "../src/components/layoutConstants";
@@ -144,6 +145,8 @@ export default function VanMapScreen() {
   const [addItemZoneId, setAddItemZoneId] = useState("");
   const [addLocationVisible, setAddLocationVisible] = useState(false);
   const [startupOverviewVisible, setStartupOverviewVisible] = useState(false);
+  const onMapShortcut = useShortcutStore((s) => s.onMap);
+  const [expiringVisible, setExpiringVisible] = useState(false);
   // The startup list closed to show one of its items: the backup reminder
   // waits until the user is back here.
   const backupCheckDue = useRef(false);
@@ -771,6 +774,9 @@ export default function VanMapScreen() {
     if (!initialized || expirationAlertShown) return;
     if (!splashDone || tutorialVisible || !isFocused) return;
     const handle = requestIdleCallback(() => {
+      // Opened by a shortcut of the app's icon. One that leads to a screen
+      // leaves this for the way back; the others leave it out (see below).
+      if (isShortcutWaiting()) return;
       // Set from inside the callback: the flag is a dependency of this effect,
       // so setting it before would run the cleanup below and cancel the check.
       setExpirationAlertShown(true);
@@ -849,6 +855,7 @@ export default function VanMapScreen() {
   );
 
   const openAddItem = useCallback(async () => {
+    const { activeLocationId, zones } = useAppStore.getState();
     let last: string | null = null;
     try {
       if (activeLocationId) last = await getLastItemZone(activeLocationId);
@@ -857,7 +864,26 @@ export default function VanMapScreen() {
     }
     setAddItemZoneId(zones.some((z) => z.id === last) ? last! : zones[0]?.id ?? "");
     setAddItemVisible(true);
-  }, [activeLocationId, zones]);
+  }, []);
+
+  // "Ajouter un objet" and "Objets bientôt périmés" of the app's icon. They
+  // take the place of the launch prompts: one sheet is enough.
+  useEffect(() => {
+    if (!onMapShortcut || !initialized || !isFocused) return;
+    useShortcutStore.setState({ onMap: null });
+    setExpirationAlertShown(true);
+    if (onMapShortcut === "expiring") {
+      setExpiringVisible(true);
+      return;
+    }
+    (async () => {
+      // The location used last, even when the app opens on all of them.
+      const { activeLocationId: id, setActiveLocation: open } = useAppStore.getState();
+      if (!id) return;
+      await open(id);
+      await openAddItem();
+    })().catch((e) => console.warn("Adding from the icon's shortcut failed", e));
+  }, [onMapShortcut, initialized, isFocused, openAddItem, setExpirationAlertShown]);
 
   const handleCreateItem = useCallback(
     async ({ zoneId, parentId, input }: ItemFormValues) => {
@@ -1064,6 +1090,13 @@ export default function VanMapScreen() {
           if (leaving) backupCheckDue.current = true;
           else checkOtherPrompts();
         }}
+      />
+
+      <ExpirationSheet
+        open={expiringVisible}
+        categories={["expired", "soon"]}
+        title={t("expiration.startup_title")}
+        onClose={() => setExpiringVisible(false)}
       />
 
       <TagSetupSheet

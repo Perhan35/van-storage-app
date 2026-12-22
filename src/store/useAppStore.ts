@@ -172,6 +172,9 @@ type AppState = {
   languagePreference: LanguagePreference;
   remindersEnabled: boolean;
   backupRemindersEnabled: boolean;
+  // Whether the name of a scanned product may be asked to the internet. Null as
+  // long as the user hasn't said: that counts as no (see offerProductLookup).
+  productLookup: boolean | null;
   // When the last export completed (ISO), null if this install never exported.
   lastBackupAt: string | null;
   // Whether the "time to back up" modal is on screen. Decided once per launch
@@ -267,6 +270,8 @@ type AppState = {
   reconcileRemindersPermission: () => Promise<boolean>;
   setBackupRemindersEnabled: (enabled: boolean) => Promise<void>;
   reloadBackupSettings: () => Promise<void>;
+  setProductLookup: (enabled: boolean) => Promise<void>;
+  reloadProductLookup: () => Promise<void>;
   checkBackupReminder: () => Promise<void>;
   snoozeBackupReminder: () => Promise<void>;
   dismissBackupReminder: () => void;
@@ -446,6 +451,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   languagePreference: "system",
   remindersEnabled: false,
   backupRemindersEnabled: true,
+  productLookup: null,
   lastBackupAt: null,
   backupReminderVisible: false,
   expirationAlertShown: false,
@@ -483,6 +489,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         await get().reloadSeasonMode();
         await get().reloadRemindersEnabled();
         await get().reloadBackupSettings();
+        await get().reloadProductLookup();
         await get().reloadRecentSearches();
         // Both queries are needed regardless (locations + all zones), so doing
         // them here up front populates zonesByLocation for every location and
@@ -884,6 +891,17 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ backupRemindersEnabled: stored !== "off", lastBackupAt });
   },
 
+  setProductLookup: async (enabled) => {
+    set({ productLookup: enabled });
+    await setPreference(repo.PRODUCT_LOOKUP_KEY, enabled ? "on" : "off");
+  },
+
+  // Off unless turned on: it is the only thing that uses the internet.
+  reloadProductLookup: async () => {
+    const stored = await getPreference(repo.PRODUCT_LOOKUP_KEY);
+    set({ productLookup: stored ? stored === "on" : null });
+  },
+
   // Decides once per launch whether to prompt for a backup. All three of the
   // conditions must hold: reminders on, nothing exported for a week, and data
   // that has actually moved since the last export — nagging about a backup
@@ -1055,10 +1073,13 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   addItem: async (zoneId, input, parentId = null) => {
     await repo.insertItem(generateId(), zoneId, input, parentId);
-    await get().loadZones();
+    const inZone = (z: Zone) => z.id === zoneId;
+    // A scanned product can go to another location than the open one.
+    if (get().zones.some(inZone)) await get().loadZones();
+    else await refreshAllZones(get);
     if (input.tagIds.length > 0) await get().reloadTags();
     scheduleReminderSync(get);
-    const locationId = get().zones.find((z) => z.id === zoneId)?.location_id;
+    const locationId = Object.values(get().zonesByLocation).flat().find(inZone)?.location_id;
     // Only a convenience for next time: the item itself is saved.
     if (locationId) {
       setLastItemZone(locationId, zoneId).catch((e) =>
@@ -1511,8 +1532,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     // so leaving is immediate.
     const hasChanges = (outlineEditMode ? outlineUndoStack : undoStack).length > 0;
     if (!hasChanges) {
-      if (outlineEditMode) get().cancelOutlineEdit();
-      else get().cancelEditChanges();
+      if (outlineEditMode) await get().cancelOutlineEdit();
+      else await get().cancelEditChanges();
       return;
     }
     const answer = await ask({

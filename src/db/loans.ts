@@ -125,6 +125,7 @@ function toLoanItem(
     exp: item.expiration_date,
     remind: item.reminder_days,
     tags: tags.get(item.id) ?? [],
+    barcode: item.barcode,
   };
 }
 
@@ -171,8 +172,8 @@ async function insertLoanItem(
 ): Promise<void> {
   await db.runAsync(
     `INSERT INTO items (id, name, zone_id, notes, season, quantity, min_quantity, to_buy,
-       out_of_van, out_count, checked, expiration_date, reminder_days)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       out_of_van, out_count, checked, expiration_date, reminder_days, barcode)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       item.name,
@@ -187,6 +188,7 @@ async function insertLoanItem(
       item.checked,
       item.exp,
       item.remind,
+      item.barcode ?? null,
     ]
   );
   await setTagsByKey(db, id, item.tags);
@@ -377,7 +379,14 @@ async function borrowedItems(db: SQLiteDatabase, loan: LoanRow): Promise<LoanIte
     [loan.location_id]
   );
   const tags = await tagKeysByItem(db);
-  return rows.map((row) => toLoanItem(row, tags, shortId, shortId));
+  // Received before this app knew barcodes: it can't tell whether there was one.
+  const unknown = new Set(
+    sentOf(loan).items.flatMap((i) => (i.barcode === undefined ? [i.id] : []))
+  );
+  return rows.map((row) => {
+    const item = toLoanItem(row, tags, shortId, shortId);
+    return !item.barcode && unknown.has(item.id) ? { ...item, barcode: undefined } : item;
+  });
 }
 
 export function countBorrowedChanges(loanId: string): Promise<number> {
@@ -767,6 +776,9 @@ async function setField(
       return;
     case "checked":
       await set("checked = ?", item.checked);
+      return;
+    case "barcode":
+      await set("barcode = ?", item.barcode ?? null);
       return;
     case "tags":
       await setTagsByKey(db, id, item.tags);
