@@ -1,6 +1,5 @@
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
-import { Icon } from "react-native-paper";
+import { StyleSheet, Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { useAppStore } from "../../store/useAppStore";
 import { parentPath, SearchResultItem } from "../../db/repository";
@@ -9,7 +8,7 @@ import { formatExpiration } from "../../utils/date";
 import { getExpirationStatus } from "../../utils/expiration";
 import { isPartlyOut, outCountOf } from "../../utils/outOfVan";
 import { expirationIconColor } from "../expirationIcon";
-import { Card, StackedRow } from "../sheets/base/SheetUI";
+import { ActionTile, Card, StackedRow } from "../sheets/base/SheetUI";
 
 // Where an item is: "Van • Cuisine › Bac". The location only when there are
 // several.
@@ -73,19 +72,14 @@ export function ScannedItemCard({ item, onOpen, onAddOne, onMove }: Props) {
         </View>
         <View style={styles.actions}>
           {actions.map((action) => (
-            <Pressable
+            <ActionTile
               key={action.key}
-              accessibilityRole="button"
+              icon={action.icon}
+              label={action.label}
               accessibilityLabel={`${action.label}, ${item.name}`}
+              color={palette.sheetSoft}
               onPress={action.onPress}
-              style={({ pressed }) => [
-                styles.action,
-                { backgroundColor: palette.sheetSoft, opacity: pressed ? 0.5 : 1 },
-              ]}
-            >
-              <Icon source={action.icon} size={26} color={palette.kitAction} />
-              <Text style={[styles.actionText, { color: palette.kitAction }]}>{action.label}</Text>
-            </Pressable>
+            />
           ))}
         </View>
       </StackedRow>
@@ -98,15 +92,4 @@ const styles = StyleSheet.create({
   name: { fontSize: 21, lineHeight: 27, fontWeight: "700" },
   line: { fontSize: 16, lineHeight: 22 },
   actions: { flexDirection: "row", gap: 8, marginTop: 4 },
-  action: {
-    flex: 1,
-    minHeight: 72,
-    borderRadius: 14,
-    paddingHorizontal: 6,
-    paddingVertical: 10,
-    gap: 4,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  actionText: { fontSize: 14, lineHeight: 18, fontWeight: "600", textAlign: "center" },
 });

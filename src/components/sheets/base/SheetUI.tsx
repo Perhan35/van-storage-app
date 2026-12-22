@@ -98,6 +98,62 @@ export function IconLink({
   );
 }
 
+// An icon over a word, side by side with others.
+export function ActionTile({
+  icon,
+  label,
+  onPress,
+  color,
+  accessibilityLabel = label,
+}: {
+  icon: string;
+  label: string;
+  onPress: () => void;
+  // Its background: a light tint on a card, the card's own white off it.
+  color: string;
+  accessibilityLabel?: string;
+}) {
+  const { palette } = useAppTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      onPress={onPress}
+      style={({ pressed }) => [styles.tile, { backgroundColor: color, opacity: pressed ? 0.5 : 1 }]}
+    >
+      <Icon source={icon} size={26} color={palette.kitAction} />
+      <Text style={[styles.tileText, { color: palette.kitAction }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+// Something the app proposes for the field above: one press puts it in.
+export function SuggestionChip({
+  label,
+  accessibilityLabel,
+  onPress,
+}: {
+  label: string;
+  accessibilityLabel: string;
+  onPress: () => void;
+}) {
+  const { palette } = useAppTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.suggestion,
+        { backgroundColor: palette.sheetSoft, opacity: pressed ? 0.5 : 1 },
+      ]}
+    >
+      <Icon source="creation" size={20} color={palette.kitAction} />
+      <Text style={[styles.suggestionText, { color: palette.kitAction }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
 // --- Cards and rows ---
 
 // Puts a line between its children, so rows can come and go freely. Each row
@@ -667,6 +723,30 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   bigButtonText: { fontSize: 17, fontWeight: "600", textAlign: "center" },
+  tile: {
+    flex: 1,
+    minHeight: 72,
+    borderRadius: 14,
+    paddingHorizontal: 6,
+    paddingVertical: 10,
+    gap: 4,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  tileText: { fontSize: 14, lineHeight: 18, fontWeight: "600", textAlign: "center" },
+  suggestion: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 8,
+    minHeight: 44,
+    borderRadius: 22,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    marginHorizontal: 16,
+    marginBottom: 12,
+  },
+  suggestionText: { flexShrink: 1, fontSize: 16, lineHeight: 21, fontWeight: "600" },
   linkButton: { minHeight: 44, minWidth: 44, justifyContent: "center", paddingHorizontal: 8 },
   card: { borderRadius: 14, overflow: "hidden" },
   row: {

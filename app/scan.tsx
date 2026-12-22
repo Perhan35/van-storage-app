@@ -10,14 +10,13 @@ import { useAppTheme } from "../src/theme/useAppTheme";
 import { useAndroidKeyboardOverlap } from "../src/hooks/useAndroidKeyboardOverlap";
 import { useOutOfVanMove } from "../src/hooks/useOutOfVanMove";
 import { LinkBarcodeSheet } from "../src/components/scan/LinkBarcodeSheet";
+import { NewProductCard } from "../src/components/scan/NewProductCard";
 import { ProductScanner } from "../src/components/scan/ProductScanner";
 import { ScannedItemCard } from "../src/components/scan/ScannedItemCard";
 import { ItemFormValues, ItemSheet } from "../src/components/sheets/ItemSheet";
 import { clearToast, showToast } from "../src/components/sheets/base/overlayStore";
-import { BigButton, Headline, Muted } from "../src/components/sheets/base/SheetUI";
-import { lookupProductName, offerProductLookup, ProductLookup } from "../src/utils/productLookup";
-
-const NOT_ASKED: ProductLookup = { name: "", missing: null };
+import { BigButton } from "../src/components/sheets/base/SheetUI";
+import { lookupProductName, NO_LOOKUP, offerProductLookup, ProductLookup } from "../src/utils/productLookup";
 
 // Scan a product: the app shows where it is, or offers to add it. One product
 // after the other, to put the shopping away.
@@ -41,7 +40,9 @@ export default function ScanScreen() {
   // Null while they are being looked for.
   const [items, setItems] = useState<SearchResultItem[] | null>(null);
   // What the internet says it is. Null while asking.
-  const [product, setProduct] = useState<ProductLookup | null>(NOT_ASKED);
+  const [product, setProduct] = useState<ProductLookup | null>(NO_LOOKUP);
+  // The new item takes that name.
+  const [named, setNamed] = useState(false);
   const [adding, setAdding] = useState(false);
   const [linking, setLinking] = useState(false);
   const codeRef = useRef<string | null>(null);
@@ -52,7 +53,7 @@ export default function ScanScreen() {
     codeRef.current = next;
     setCode(next);
     setItems(null);
-    setProduct(NOT_ASKED);
+    setProduct(NO_LOOKUP);
   };
 
   const reload = useCallback(async () => {
@@ -132,10 +133,16 @@ export default function ScanScreen() {
     return () => showToast(t("zone.stored_in", { name }));
   };
 
+  const startName = (named && product?.name) || "";
   const start = useMemo(
-    () => (code ? { barcode: code, name: product?.name ?? "" } : undefined),
-    [code, product]
+    () => (code ? { barcode: code, name: startName } : undefined),
+    [code, startName]
   );
+
+  const create = (withName: boolean) => {
+    setNamed(withName);
+    setAdding(true);
+  };
 
   return (
     <View ref={containerRef} style={[styles.container, { backgroundColor: palette.sheetBackground }]}>
@@ -152,20 +159,13 @@ export default function ScanScreen() {
         ) : (
           <>
             {items.length === 0 ? (
-              <>
-                <Headline>{product?.name || t("scan.unknown")}</Headline>
-                <Muted style={styles.center}>
-                  {!product
-                    ? t("scan.looking")
-                    : product.name
-                      ? `${t("scan.unknown")}\n${t("scan.source")}`
-                      : product.missing
-                        ? `${code}\n${t(`scan.${product.missing}`)}`
-                        : code}
-                </Muted>
-                <BigButton label={t("zone.new_item")} onPress={() => setAdding(true)} />
-                <BigButton label={t("scan.link")} tone="plain" onPress={() => setLinking(true)} />
-              </>
+              <NewProductCard
+                code={code}
+                product={product}
+                onCreate={create}
+                onLink={() => setLinking(true)}
+                onScan={() => show(null)}
+              />
             ) : (
               items.map((item) => (
                 <ScannedItemCard
@@ -180,15 +180,13 @@ export default function ScanScreen() {
                 />
               ))
             )}
-            <View style={styles.next}>
-              <BigButton
-                label={t("scan.again")}
-                tone={items.length > 0 ? "primary" : "plain"}
-                onPress={() => show(null)}
-              />
-            </View>
             {items.length > 0 && (
-              <BigButton label={t("scan.elsewhere")} tone="plain" onPress={() => setAdding(true)} />
+              <>
+                <View style={styles.next}>
+                  <BigButton label={t("scan.again")} onPress={() => show(null)} />
+                </View>
+                <BigButton label={t("scan.elsewhere")} tone="plain" onPress={() => create(false)} />
+              </>
             )}
           </>
         )}
@@ -221,7 +219,6 @@ export default function ScanScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   content: { padding: 16, gap: 12 },
-  center: { textAlign: "center" },
   wait: { marginTop: 60 },
   // Apart from what concerns this product.
   next: { marginTop: 12 },

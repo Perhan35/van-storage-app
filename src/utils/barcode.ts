@@ -22,3 +22,10 @@ export function normalizeBarcode(value: unknown): string | null {
   if (/^0+$/.test(code) || (10 - (sum % 10)) % 10 !== Number(code[code.length - 1])) return null;
   return code;
 }
+
+// Numbers any shop may give to its own products (GS1 sets 0… and 2… aside for
+// 8 digits, 02…, 04… and 2… for 13): Lidl and Norma sell different things
+// under the same one. Takes a code from normalizeBarcode.
+export function isStoreCode(code: string): boolean {
+  return /^([02]\d{7}|(0[24]|2\d)\d{11})$/.test(code);
+}

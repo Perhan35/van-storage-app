@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Platform, StyleSheet, Text, View } from "react-native";
 import type { TextInputInstance } from "react-native";
+import { Icon } from "react-native-paper";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { useTranslation } from "react-i18next";
 import { Item, ItemInput, Season, ZoneWithCount } from "../../db/database";
@@ -16,7 +17,7 @@ import {
   indexById,
   parentOptions,
 } from "../../utils/itemTree";
-import { lookupProductName, offerProductLookup, ProductLookup } from "../../utils/productLookup";
+import { lookupProductName, NO_LOOKUP, offerProductLookup, ProductLookup } from "../../utils/productLookup";
 import { DEFAULT_REMINDER_DAYS, MAX_REMINDER_DAYS, reminderDate } from "../../utils/reminder";
 import { EMPTY_TAGS, toggleTagId } from "../../utils/tags";
 import { SeasonBadge } from "../SeasonBadge";
@@ -43,6 +44,7 @@ import {
   SectionTitle,
   Muted,
   StackedRow,
+  SuggestionChip,
   SwitchRow,
 } from "./base/SheetUI";
 import { useSheetAction } from "./base/useSheetAction";
@@ -98,8 +100,6 @@ const REMINDER_LABELS: Record<number, string> = {
 
 // Adds or edits an item. Everything that isn't needed most of the time is
 // folded under "Plus d'options".
-const NO_LOOKUP: ProductLookup = { name: "", missing: null };
-
 export function ItemSheet({
   open,
   onClose,
@@ -179,14 +179,14 @@ export function ItemSheet({
     setLookup(null);
     lookupProductName(newBarcode).then((answer) => {
       if (cancelled) return;
-      const { name } = answer;
+      const { name, uncertain } = answer;
       // Typed meanwhile: what the internet says no longer matters.
       if (latestDraft.current.name.trim()) {
         setLookup(NO_LOOKUP);
         return;
       }
       setLookup(answer);
-      if (name) patch({ name });
+      if (name && !uncertain) patch({ name });
     });
     return () => {
       cancelled = true;
@@ -390,30 +390,39 @@ export function ItemSheet({
     />
   );
 
+  // A name that is only suggested, as long as there is no other.
+  const suggested = lookup?.uncertain && !draft.name.trim() ? lookup.name : "";
   // The barcode itself is folded away under the options: this says that the scan
   // worked, and why the name is still empty.
   const lookupText = !lookup
     ? t("scan.looking")
-    : lookup.name
-      ? t("scan.source")
-      : lookup.missing && t(`scan.${lookup.missing}`);
-  const scannedText = [`${t("scan.field")} : ${newBarcode}`, lookupText].filter(Boolean).join("\n");
+    : lookup.missing && !draft.name.trim()
+      ? t(`scan.${lookup.missing}`)
+      : "";
 
   const labels = [t("zone.name"), t("nav.zone"), t("zone.notes")];
   const form = (
     <>
       <Card>
-        <FieldRow
-          key="name"
-          label={t("zone.name")}
-          alignWith={labels}
-          wrap
-          inputRef={nameRef}
-          value={draft.name}
-          onChangeText={(name) => patch({ name })}
-          placeholder={t("zone.name_example")}
-          returnKeyType="done"
-        />
+        <View key="name">
+          <FieldRow
+            label={t("zone.name")}
+            alignWith={labels}
+            wrap
+            inputRef={nameRef}
+            value={draft.name}
+            onChangeText={(name) => patch({ name })}
+            placeholder={t("zone.name_example")}
+            returnKeyType="done"
+          />
+          {!!suggested && (
+            <SuggestionChip
+              label={suggested}
+              accessibilityLabel={t("scan.use_name", { name: suggested })}
+              onPress={() => patch({ name: suggested })}
+            />
+          )}
+        </View>
         <LinkRow
           key="zone"
           label={t("nav.zone")}
@@ -433,7 +442,14 @@ export function ItemSheet({
           multiline
         />
       </Card>
-      {newBarcode && <Muted style={styles.scanned}>{scannedText}</Muted>}
+      {newBarcode && (
+        <View accessible accessibilityLabel={`${t("scan.field")} ${newBarcode}. ${lookupText}`} style={styles.scanned}>
+          <Icon source="barcode" size={22} color={palette.sheetMuted} />
+          <Muted style={styles.scannedText}>
+            {[newBarcode, lookupText].filter(Boolean).join(" · ")}
+          </Muted>
+        </View>
+      )}
 
       <Card>
         <FoldRow
@@ -744,7 +760,8 @@ export function ItemSheet({
 }
 
 const styles = StyleSheet.create({
-  scanned: { textAlign: "center" },
+  scanned: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
+  scannedText: { flexShrink: 1 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   discs: {
     flexDirection: "row",

@@ -3,6 +3,7 @@ import Constants from "expo-constants";
 import i18n from "../i18n";
 import { ask as askUser } from "../components/sheets/base/overlayStore";
 import { useAppStore } from "../store/useAppStore";
+import { isStoreCode } from "./barcode";
 
 // The name of a product from its barcode, asked to Open Food Facts: free, no
 // account, food and toiletries mostly. The only thing the app ever asks the
@@ -58,7 +59,13 @@ export type ProductLookup = {
   // Why there is none: unknown there, or no answer (no network, too slow).
   // Null when the user hasn't turned this on: nothing was asked.
   missing: "not_found" | "no_answer" | null;
+  // The name may be another shop's product under the same code: only to be
+  // suggested, never filled in without the user's agreement.
+  uncertain: boolean;
 };
+
+// Nothing was asked.
+export const NO_LOOKUP: ProductLookup = { name: "", missing: null, uncertain: false };
 
 // The first time the app doesn't know a product: asks whether the internet may
 // be asked. Closed without an answer, the question comes back next time.
@@ -83,7 +90,7 @@ export async function offerProductLookup(): Promise<void> {
 
 // Never fails.
 export async function lookupProductName(code: string): Promise<ProductLookup> {
-  if (!useAppStore.getState().productLookup) return { name: "", missing: null };
+  if (!useAppStore.getState().productLookup) return NO_LOOKUP;
   let asked = known.get(code);
   if (!asked) {
     asked = ask(code);
@@ -91,10 +98,10 @@ export async function lookupProductName(code: string): Promise<ProductLookup> {
   }
   try {
     const name = await asked;
-    return { name, missing: name ? null : "not_found" };
+    return { name, missing: name ? null : "not_found", uncertain: !!name && isStoreCode(code) };
   } catch (e) {
     known.delete(code);
     console.warn("Looking the product up failed", e);
-    return { name: "", missing: "no_answer" };
+    return { name: "", missing: "no_answer", uncertain: false };
   }
 }
