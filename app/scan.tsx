@@ -1,7 +1,14 @@
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import { Alert, ScrollView, StyleSheet, View } from "react-native";
 import type { ViewInstance } from "react-native";
-import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
+import {
+  useFocusEffect,
+  useIsFocused,
+  useLocalSearchParams,
+  useNavigation,
+  usePreventRemove,
+  useRouter,
+} from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
 import { findItemsByBarcode, SearchResultItem } from "../src/db/repository";
@@ -10,15 +17,16 @@ import { useAppTheme } from "../src/theme/useAppTheme";
 import { useAndroidKeyboardOverlap } from "../src/hooks/useAndroidKeyboardOverlap";
 import { useOutOfVanMove } from "../src/hooks/useOutOfVanMove";
 import { LinkBarcodeSheet } from "../src/components/scan/LinkBarcodeSheet";
+import { GroceriesScan } from "../src/components/scan/GroceriesScan";
 import { ProductScanner } from "../src/components/scan/ProductScanner";
 import { ScannedItemCard } from "../src/components/scan/ScannedItemCard";
 import { ItemFormValues, ItemSheet } from "../src/components/sheets/ItemSheet";
-import { clearToast, showToast } from "../src/components/sheets/base/overlayStore";
-import { BigButton } from "../src/components/sheets/base/SheetUI";
+import { askConfirm, clearToast, showToast } from "../src/components/sheets/base/overlayStore";
+import { BigButton, PillChoice } from "../src/components/sheets/base/SheetUI";
 import { offerProductLookup } from "../src/utils/productLookup";
 
-// Scan a product: the app shows where it is, or opens the form of a new item.
-// The camera stays there for the next one, to put the shopping away.
+// Scan a product: the app shows where it is, or opens the form of a new item,
+// which ends the scan once saved. Or scan all the shopping (see GroceriesScan).
 export default function ScanScreen() {
   const { t } = useTranslation();
   const { palette } = useAppTheme();
@@ -27,7 +35,8 @@ export default function ScanScreen() {
   const isFocused = useIsFocused();
   // Opened from the search of one location: a new item goes there. Something
   // known is found wherever it is.
-  const { location } = useLocalSearchParams<{ location?: string }>();
+  const { location, groceries } = useLocalSearchParams<{ location?: string; groceries?: string }>();
+  const [mode, setMode] = useState<"one" | "all">(groceries ? "all" : "one");
   const locationId = location ?? null;
   const locations = useAppStore((s) => s.locations);
   const loans = useAppStore((s) => s.loans);
@@ -40,10 +49,10 @@ export default function ScanScreen() {
   const [items, setItems] = useState<SearchResultItem[] | null>(null);
   const [adding, setAdding] = useState(false);
   const [linking, setLinking] = useState(false);
+  // The form is using the camera itself.
+  const [formScanning, setFormScanning] = useState(false);
   // Between a scan and what comes of it, which may be a question.
   const [busy, setBusy] = useState(false);
-  // Where the last one went: the next one often goes there too.
-  const [lastZoneId, setLastZoneId] = useState("");
   const codeRef = useRef<string | null>(null);
   const containerRef = useRef<ViewInstance>(null);
   const overlap = useAndroidKeyboardOverlap(containerRef);
@@ -124,12 +133,42 @@ export default function ScanScreen() {
     }
   };
 
+  // Products scanned and not put away yet would be lost.
+  const navigation = useNavigation();
+  const [pending, setPending] = useState(false);
+  const confirmLoss = () =>
+    askConfirm({
+      title: t("groceries.leave_title"),
+      message: t("groceries.leave_text"),
+      confirmLabel: t("groceries.leave"),
+      cancelLabel: t("groceries.stay"),
+      danger: true,
+    });
+  usePreventRemove(pending, ({ data }) => {
+    void confirmLoss().then((sure) => sure && navigation.dispatch(data.action));
+  });
+
+  const changeMode = async (next: "one" | "all") => {
+    if (next === mode || (pending && !(await confirmLoss()))) return;
+    setPending(false);
+    show(null);
+    setMode(next);
+  };
+
+  const leave = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace("/");
+  };
+
   const handleCreate = async ({ zoneId, parentId, input }: ItemFormValues) => {
     await addItem(zoneId, input, parentId);
     show(null);
-    setLastZoneId(zoneId);
     const name = zones.find((z) => z.id === zoneId)?.name ?? "";
-    return () => showToast(t("zone.stored_in", { name }));
+    return () => {
+      // Put away: back to where the scan was asked for.
+      leave();
+      showToast(t("zone.stored_in", { name }));
+    };
   };
 
   // Put away in a second place: the name is known.
@@ -141,45 +180,73 @@ export default function ScanScreen() {
 
   return (
     <View ref={containerRef} style={[styles.container, { backgroundColor: palette.sheetBackground }]}>
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets
-        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 + overlap }]}
-      >
-        {/* The camera is let go of as soon as another screen covers this one. */}
-        {isFocused && (
-          <ProductScanner
-            onCode={(next) => void handleCode(next)}
-            paused={busy || adding || linking || outOfVan.asking}
-          >
-            {items && items.length > 0 ? (
-              <>
-                {items.map((item) => (
-                  <ScannedItemCard
-                    key={item.id}
-                    item={item}
-                    onOpen={() => void handleOpen(item)}
-                    onAddOne={() => void handleAddOne(item)}
-                    onMove={() => {
-                      clearToast();
-                      void outOfVan.move(item, !!item.has_contents);
-                    }}
-                  />
-                ))}
-                <BigButton label={t("scan.elsewhere")} tone="plain" onPress={() => setAdding(true)} />
-              </>
-            ) : undefined}
-          </ProductScanner>
-        )}
-      </ScrollView>
+      <View style={styles.mode}>
+        <PillChoice
+          options={[
+            { value: "one", label: t("groceries.one"), icon: "barcode-scan" },
+            { value: "all", label: t("groceries.all"), icon: "cart" },
+          ]}
+          value={mode}
+          onChange={(next) => void changeMode(next)}
+        />
+      </View>
+      {mode === "all" ? (
+        <GroceriesScan
+          zones={zones}
+          locationId={locationId}
+          active={isFocused}
+          onPending={setPending}
+          onDone={leave}
+        />
+      ) : (
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
+          contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 + overlap }]}
+        >
+          {/* The camera is let go of as soon as another screen covers this one. */}
+          {isFocused && !formScanning && (
+            <ProductScanner
+              onCode={(next) => void handleCode(next)}
+              paused={busy || adding || linking || outOfVan.asking}
+            >
+              {items && items.length > 0 ? (
+                <>
+                  {items.map((item) => (
+                    <ScannedItemCard
+                      key={item.id}
+                      item={item}
+                      onOpen={() => void handleOpen(item)}
+                      onAddOne={() => void handleAddOne(item)}
+                      onMove={() => {
+                        clearToast();
+                        void outOfVan.move(item, !!item.has_contents);
+                      }}
+                    />
+                  ))}
+                  <BigButton label={t("scan.elsewhere")} tone="plain" onPress={() => setAdding(true)} />
+                </>
+              ) : undefined}
+            </ProductScanner>
+          )}
+        </ScrollView>
+      )}
 
       <ItemSheet
         open={adding}
         item={null}
         zones={zones}
         start={start}
-        initialZoneId={knownName ? "" : lastZoneId}
-        onLink={() => setLinking(true)}
+        // Kept in a second place: the item it is is known.
+        onLink={
+          knownName
+            ? undefined
+            : (barcode) => {
+                show(barcode);
+                setLinking(true);
+              }
+        }
+        onScanning={setFormScanning}
         onClose={() => setAdding(false)}
         onSave={handleCreate}
       />
@@ -199,5 +266,6 @@ export default function ScanScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  content: { padding: 16, gap: 12 },
+  content: { padding: 16, paddingTop: 0, gap: 12 },
+  mode: { padding: 16, paddingBottom: 12 },
 });

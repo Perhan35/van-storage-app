@@ -403,6 +403,9 @@ platforms, and blocked on iOS by an account constraint rather than by code.
 > default, a 5-second limit, and "name it yourself" when nothing is found. **D, the QR
 > labels, is left for later.** The rest of this step is the original analysis.
 >
+> **My shopping** ([GroceriesScan.tsx](../src/components/scan/GroceriesScan.tsx)) scans a
+> whole shopping trip into a list and saves it once.
+>
 > **Store codes**: codes like `20334345` are numbered by each shop, so two products can
 > share one (a Lidl hand cream and a Norma muesli). Open Food Facts keeps only one of
 > them, so for these codes (`isStoreCode`) the name is suggested, never filled in.

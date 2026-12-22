@@ -12,6 +12,7 @@ import { shopReason, shopReasonText } from "../src/utils/shopping";
 import { BuyItemSheet } from "../src/components/sheets/BuyItemSheet";
 import { FulfillWantedSheet } from "../src/components/sheets/FulfillWantedSheet";
 import { WantedFormValues, WantedItemSheet } from "../src/components/sheets/WantedItemSheet";
+import { BigButton } from "../src/components/sheets/base/SheetUI";
 import { showToast } from "../src/components/sheets/base/overlayStore";
 import { showDeleted } from "../src/utils/itemDeletion";
 import { groupByFirstTag } from "../src/utils/tags";
@@ -201,6 +202,16 @@ export default function ShoppingScreen() {
     <View style={[styles.container, { backgroundColor: palette.background }]}>
       {/* Room at the bottom so the "Undo" bar never hides the last row. */}
       <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 96 }}>
+        {!!data && (
+          <View style={styles.putAway}>
+            <BigButton
+              label={t("groceries.title")}
+              onPress={() =>
+                router.push(`/scan?groceries=1${scopeLocationId ? `&location=${scopeLocationId}` : ""}`)
+              }
+            />
+          </View>
+        )}
         {isEmpty && (
           <View style={styles.empty}>
             <Icon source="cart-check" size={56} color={palette.shopping} />
@@ -312,5 +323,6 @@ const styles = StyleSheet.create({
   row: { paddingRight: 4 },
   details: { margin: 0, alignSelf: "center" },
   add: { marginTop: 20 },
+  putAway: { padding: 16, paddingBottom: 0 },
   empty: { alignItems: "center", gap: 16, paddingHorizontal: 32, paddingTop: 64, paddingBottom: 32 },
 });

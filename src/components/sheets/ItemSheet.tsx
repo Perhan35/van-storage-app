@@ -39,9 +39,7 @@ import {
   FieldRow,
   FoldRow,
   LinkRow,
-  PickRow,
   PillChoice,
-  SectionTitle,
   Muted,
   StackedRow,
   SuggestionChip,
@@ -50,6 +48,7 @@ import {
 import { useSheetAction } from "./base/useSheetAction";
 import { ParentPickList } from "./ParentPickList";
 import { useNewTagPage } from "./TagForm";
+import { ZonePickList } from "./ZonePickList";
 
 export type ItemFormValues = { zoneId: string; parentId: string | null; input: ItemInput };
 
@@ -62,10 +61,14 @@ type Props = {
   // item.
   zones: ZoneWithCount[];
   // A new item made from a scanned product. Without a name, the internet may
-  // know it.
-  start?: { barcode: string; name: string };
-  // The scanned product is an item already there: opens the choice of it.
-  onLink?: () => void;
+  // know it. `values` is what this form gave before, when it is opened again.
+  start?: { barcode: string; name: string; quantity?: number; values?: ItemFormValues };
+  // The scanned product is an item already there: opens the choice of it. The
+  // code may have been scanned again in the form.
+  onLink?: (barcode: string) => void;
+  // Told when the form's own camera opens and closes: a phone only runs one at
+  // a time.
+  onScanning?: (scanning: boolean) => void;
   // Where a new item goes unless the user says otherwise.
   initialZoneId?: string;
   initialParentId?: string | null;
@@ -109,6 +112,7 @@ export function ItemSheet({
   zones,
   start,
   onLink,
+  onScanning,
   initialZoneId = "",
   initialParentId = null,
   onSave,
@@ -124,19 +128,28 @@ export function ItemSheet({
   const nameRef = useRef<TextInputInstance>(null);
   const run = useSheetAction(sheet);
 
-  const { draft, initial, patch, dirty } = useDraft<Draft>(open, () => ({
-    name: item?.name ?? start?.name ?? "",
-    notes: item?.notes ?? "",
-    zoneId: item?.zone_id ?? initialZoneId,
-    parentId: item ? item.parent_id ?? null : initialParentId,
-    season: item?.season ?? "none",
-    expirationDate: item?.expiration_date ?? null,
-    reminderDays: item?.reminder_days ?? DEFAULT_REMINDER_DAYS,
-    quantity: item?.quantity ?? 1,
-    minQuantity: item?.min_quantity ?? null,
-    barcode: item ? item.barcode : start?.barcode ?? null,
-    tagIds: ((item && itemTags.get(item.id)) ?? EMPTY_TAGS).map((tag) => tag.id),
-  }));
+  const { draft, initial, patch, dirty } = useDraft<Draft>(open, () => {
+    const before = item ? undefined : start?.values;
+    const input = before?.input;
+    return {
+      name: item?.name ?? start?.name ?? "",
+      notes: item?.notes ?? input?.notes ?? "",
+      zoneId: item?.zone_id ?? initialZoneId,
+      parentId: item
+        ? item.parent_id ?? null
+        : before && before.zoneId === initialZoneId
+          ? before.parentId
+          : initialParentId,
+      season: item?.season ?? input?.season ?? "none",
+      expirationDate: item?.expiration_date ?? input?.expirationDate ?? null,
+      reminderDays: item?.reminder_days ?? input?.reminderDays ?? DEFAULT_REMINDER_DAYS,
+      quantity: item?.quantity ?? start?.quantity ?? 1,
+      minQuantity: item?.min_quantity ?? input?.minQuantity ?? null,
+      barcode: item ? item.barcode : start?.barcode || null,
+      tagIds:
+        input?.tagIds ?? ((item && itemTags.get(item.id)) ?? EMPTY_TAGS).map((tag) => tag.id),
+    };
+  });
 
   // How the sheet looks, which is nothing to save.
   const { draft: view, patch: setView } = useDraft<{
@@ -162,6 +175,9 @@ export function ItemSheet({
     pickedDate: "",
     androidPicker: false,
   }));
+
+  const scanning = open && view.page === "barcode";
+  useEffect(() => onScanning?.(scanning), [scanning, onScanning]);
 
   const zone = zones.find((z) => z.id === draft.zoneId);
 
@@ -454,16 +470,6 @@ export function ItemSheet({
         </View>
       )}
 
-      {start && !start.name && onLink && (
-        <Card>
-          <LinkRow
-            key="link"
-            wideLabel
-            label={t("scan.link")}
-            onPress={() => run(async () => onLink)}
-          />
-        </Card>
-      )}
       <Card>
         <FoldRow
           key="more"
@@ -628,6 +634,17 @@ export function ItemSheet({
           </StackedRow>
         )}
         {view.moreOpen && barcodeRow}
+        {view.moreOpen && draft.barcode && onLink && (
+          <LinkRow
+            key="link"
+            wideLabel
+            label={t("scan.link")}
+            onPress={() => {
+              const { barcode } = draft;
+              if (barcode) run(async () => () => onLink(barcode));
+            }}
+          />
+        )}
       </Card>
 
       {/* iPhone and web have this button on the calendar page; Android's own
@@ -639,27 +656,7 @@ export function ItemSheet({
   );
 
   // Under the name of their location when there are several.
-  const zoneGroups = [...new Set(zones.map((z) => z.location_id))];
-  const zonePage = zoneGroups.map((locationId) => (
-    <React.Fragment key={locationId}>
-      {zoneGroups.length > 1 && (
-        <SectionTitle>{locations.find((l) => l.id === locationId)?.name ?? ""}</SectionTitle>
-      )}
-      <Card>
-        {zones
-          .filter((z) => z.location_id === locationId)
-          .map((z) => (
-            <PickRow
-              key={z.id}
-              label={z.name}
-              dot={z.color}
-              selected={z.id === draft.zoneId}
-              onPress={() => pickZone(z.id)}
-            />
-          ))}
-      </Card>
-    </React.Fragment>
-  ));
+  const zonePage = <ZonePickList zones={zones} selectedId={draft.zoneId} onPick={pickZone} />;
 
   const parentPage = (
     <ParentPickList
@@ -734,7 +731,7 @@ export function ItemSheet({
             : { label: t("zone.save"), onPress: save, disabled: !canSave }
       }
       action={
-        item || start
+        item
           ? undefined
           : {
               icon: "barcode-scan",

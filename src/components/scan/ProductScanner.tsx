@@ -12,10 +12,13 @@ import { ScanCamera } from "./ScanCamera";
 export function ProductScanner({
   onCode,
   paused,
+  typing = true,
   children,
 }: {
   onCode: (code: string) => void;
   paused?: boolean;
+  // The digits can be typed.
+  typing?: boolean;
   // What was just read, right under the camera.
   children?: ReactNode;
 }) {
@@ -51,22 +54,24 @@ export function ProductScanner({
         }}
       />
       {children ?? <Muted style={styles.center}>{t("scan.aim")}</Muted>}
-      <Card>
-        <FieldRow
-          key="number"
-          label={t("scan.number")}
-          alignWith={[t("scan.number")]}
-          value={typed}
-          onChangeText={(text) => {
-            setTyped(text);
-            setWrong(false);
-          }}
-          placeholder={t("scan.number_type")}
-          keyboardType="number-pad"
-          maxLength={20}
-          onSubmitEditing={confirm}
-        />
-      </Card>
+      {typing && (
+        <Card>
+          <FieldRow
+            key="number"
+            label={t("scan.number")}
+            alignWith={[t("scan.number")]}
+            value={typed}
+            onChangeText={(text) => {
+              setTyped(text);
+              setWrong(false);
+            }}
+            placeholder={t("scan.number_type")}
+            keyboardType="number-pad"
+            maxLength={20}
+            onSubmitEditing={confirm}
+          />
+        </Card>
+      )}
       {wrong && (
         <Text accessibilityLiveRegion="polite" style={[styles.wrong, { color: palette.sheetDanger }]}>
           {t("scan.number_wrong")}

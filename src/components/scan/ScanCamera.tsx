@@ -32,9 +32,10 @@ export function ScanCamera({ types, label, askText, deniedText, lamp, wide, paus
   const { palette } = useAppTheme();
   const [permission, request] = useCameraPermissions();
   const [lit, setLit] = useState(false);
-  // The same code is reported many times a second. It counts again once it has
+  // When each code was last seen. One is reported many times a second, in turn
+  // with its neighbours when several are in view. It counts again once it has
   // been out of sight for a moment.
-  const last = useRef({ data: "", at: 0 });
+  const seen = useRef(new Map<string, number>());
   useKeepAwake();
 
   if (!permission) {
@@ -72,9 +73,9 @@ export function ScanCamera({ types, label, askText, deniedText, lamp, wide, paus
           barcodeScannerSettings={{ barcodeTypes: types }}
           onBarcodeScanned={({ data }) => {
             const now = Date.now();
-            const same = data === last.current.data && now - last.current.at < SAME_CODE_MS;
+            const same = now - (seen.current.get(data) ?? 0) < SAME_CODE_MS;
             if (paused && !same) return;
-            last.current = { data, at: now };
+            seen.current.set(data, now);
             if (!same) onRead(data);
           }}
         />
