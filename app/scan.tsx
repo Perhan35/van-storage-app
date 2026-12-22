@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, View } from "react-native";
+import { Alert, ScrollView, StyleSheet, View } from "react-native";
 import type { ViewInstance } from "react-native";
 import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -10,16 +10,15 @@ import { useAppTheme } from "../src/theme/useAppTheme";
 import { useAndroidKeyboardOverlap } from "../src/hooks/useAndroidKeyboardOverlap";
 import { useOutOfVanMove } from "../src/hooks/useOutOfVanMove";
 import { LinkBarcodeSheet } from "../src/components/scan/LinkBarcodeSheet";
-import { NewProductCard } from "../src/components/scan/NewProductCard";
 import { ProductScanner } from "../src/components/scan/ProductScanner";
 import { ScannedItemCard } from "../src/components/scan/ScannedItemCard";
 import { ItemFormValues, ItemSheet } from "../src/components/sheets/ItemSheet";
 import { clearToast, showToast } from "../src/components/sheets/base/overlayStore";
 import { BigButton } from "../src/components/sheets/base/SheetUI";
-import { lookupProductName, NO_LOOKUP, offerProductLookup, ProductLookup } from "../src/utils/productLookup";
+import { offerProductLookup } from "../src/utils/productLookup";
 
-// Scan a product: the app shows where it is, or offers to add it. One product
-// after the other, to put the shopping away.
+// Scan a product: the app shows where it is, or opens the form of a new item.
+// The camera stays there for the next one, to put the shopping away.
 export default function ScanScreen() {
   const { t } = useTranslation();
   const { palette } = useAppTheme();
@@ -39,12 +38,12 @@ export default function ScanScreen() {
   const [code, setCode] = useState<string | null>(null);
   // Null while they are being looked for.
   const [items, setItems] = useState<SearchResultItem[] | null>(null);
-  // What the internet says it is. Null while asking.
-  const [product, setProduct] = useState<ProductLookup | null>(NO_LOOKUP);
-  // The new item takes that name.
-  const [named, setNamed] = useState(false);
   const [adding, setAdding] = useState(false);
   const [linking, setLinking] = useState(false);
+  // Between a scan and what comes of it, which may be a question.
+  const [busy, setBusy] = useState(false);
+  // Where the last one went: the next one often goes there too.
+  const [lastZoneId, setLastZoneId] = useState("");
   const codeRef = useRef<string | null>(null);
   const containerRef = useRef<ViewInstance>(null);
   const overlap = useAndroidKeyboardOverlap(containerRef);
@@ -53,7 +52,6 @@ export default function ScanScreen() {
     codeRef.current = next;
     setCode(next);
     setItems(null);
-    setProduct(NO_LOOKUP);
   };
 
   const reload = useCallback(async () => {
@@ -67,18 +65,18 @@ export default function ScanScreen() {
 
   const handleCode = async (next: string) => {
     show(next);
+    setBusy(true);
     try {
       const found = await reload();
       if (!found || found.length > 0) return;
       await offerProductLookup();
-      if (codeRef.current !== next) return;
-      setProduct(null);
-      const answer = await lookupProductName(next);
-      if (codeRef.current === next) setProduct(answer);
+      if (codeRef.current === next) setAdding(true);
     } catch (e) {
       console.warn("Looking the barcode up failed", e);
       Alert.alert(t("settings.error"), t("search.error"));
       show(null);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -128,21 +126,18 @@ export default function ScanScreen() {
 
   const handleCreate = async ({ zoneId, parentId, input }: ItemFormValues) => {
     await addItem(zoneId, input, parentId);
-    await reload();
+    show(null);
+    setLastZoneId(zoneId);
     const name = zones.find((z) => z.id === zoneId)?.name ?? "";
     return () => showToast(t("zone.stored_in", { name }));
   };
 
-  const startName = (named && product?.name) || "";
+  // Put away in a second place: the name is known.
+  const knownName = items?.[0]?.name ?? "";
   const start = useMemo(
-    () => (code ? { barcode: code, name: startName } : undefined),
-    [code, startName]
+    () => (code ? { barcode: code, name: knownName } : undefined),
+    [code, knownName]
   );
-
-  const create = (withName: boolean) => {
-    setNamed(withName);
-    setAdding(true);
-  };
 
   return (
     <View ref={containerRef} style={[styles.container, { backgroundColor: palette.sheetBackground }]}>
@@ -151,44 +146,30 @@ export default function ScanScreen() {
         automaticallyAdjustKeyboardInsets
         contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 + overlap }]}
       >
-        {!code ? (
-          // The camera is let go of as soon as another screen covers this one.
-          isFocused && <ProductScanner onCode={(next) => void handleCode(next)} />
-        ) : !items ? (
-          <ActivityIndicator color={palette.kitAction} style={styles.wait} />
-        ) : (
-          <>
-            {items.length === 0 ? (
-              <NewProductCard
-                code={code}
-                product={product}
-                onCreate={create}
-                onLink={() => setLinking(true)}
-                onScan={() => show(null)}
-              />
-            ) : (
-              items.map((item) => (
-                <ScannedItemCard
-                  key={item.id}
-                  item={item}
-                  onOpen={() => void handleOpen(item)}
-                  onAddOne={() => void handleAddOne(item)}
-                  onMove={() => {
-                    clearToast();
-                    void outOfVan.move(item, !!item.has_contents);
-                  }}
-                />
-              ))
-            )}
-            {items.length > 0 && (
+        {/* The camera is let go of as soon as another screen covers this one. */}
+        {isFocused && (
+          <ProductScanner
+            onCode={(next) => void handleCode(next)}
+            paused={busy || adding || linking || outOfVan.asking}
+          >
+            {items && items.length > 0 ? (
               <>
-                <View style={styles.next}>
-                  <BigButton label={t("scan.again")} onPress={() => show(null)} />
-                </View>
-                <BigButton label={t("scan.elsewhere")} tone="plain" onPress={() => create(false)} />
+                {items.map((item) => (
+                  <ScannedItemCard
+                    key={item.id}
+                    item={item}
+                    onOpen={() => void handleOpen(item)}
+                    onAddOne={() => void handleAddOne(item)}
+                    onMove={() => {
+                      clearToast();
+                      void outOfVan.move(item, !!item.has_contents);
+                    }}
+                  />
+                ))}
+                <BigButton label={t("scan.elsewhere")} tone="plain" onPress={() => setAdding(true)} />
               </>
-            )}
-          </>
+            ) : undefined}
+          </ProductScanner>
         )}
       </ScrollView>
 
@@ -196,9 +177,9 @@ export default function ScanScreen() {
         open={adding}
         item={null}
         zones={zones}
-        start={
-          start && items && items.length > 0 ? { ...start, name: items[0].name } : start
-        }
+        start={start}
+        initialZoneId={knownName ? "" : lastZoneId}
+        onLink={() => setLinking(true)}
         onClose={() => setAdding(false)}
         onSave={handleCreate}
       />
@@ -219,7 +200,4 @@ export default function ScanScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   content: { padding: 16, gap: 12 },
-  wait: { marginTop: 60 },
-  // Apart from what concerns this product.
-  next: { marginTop: 12 },
 });

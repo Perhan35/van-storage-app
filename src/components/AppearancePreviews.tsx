@@ -4,7 +4,8 @@ import { Icon } from "react-native-paper";
 import { useTranslation } from "react-i18next";
 import { useAppTheme } from "../theme/useAppTheme";
 import { HeaderBubble } from "./HeaderBubble";
-import type { PinnableHeaderIcon } from "../store/useAppStore";
+import { addEntryLook, AddMenuEntry } from "./AddFab";
+import type { AddMenuLayout, PinnableHeaderIcon } from "../store/useAppStore";
 import { getReadableTextColor, hexToRgba } from "../utils/color";
 
 // Miniatures shown under the Appearance switches in Settings: both settings
@@ -137,6 +138,72 @@ export function ZoneColorPreview({ fullScreen }: { fullScreen: boolean }) {
   );
 }
 
+// Mirrors the menu the map's "+" grows into.
+export function AddMenuPreview({ layout }: { layout: AddMenuLayout }) {
+  const { palette } = useAppTheme();
+  const { t } = useTranslation();
+  const entries: AddMenuEntry[] = ["item", "zone", "wanted"];
+  const card = { backgroundColor: palette.addCardPlain, borderColor: palette.addGlow };
+  if (layout === "bar") {
+    return (
+      <PreviewFrame>
+        <View style={[styles.card, styles.addBar, card]}>
+          {entries.map((entry) => {
+            const { icon, color, onColor } = addEntryLook(palette, entry);
+            return (
+              <View key={entry} style={styles.addTile}>
+                <View style={[styles.addTileIcon, { backgroundColor: color }]}>
+                  <Icon source={icon} size={20} color={onColor} />
+                </View>
+                <Text
+                  allowFontScaling={false}
+                  numberOfLines={1}
+                  style={[styles.addTileLabel, { color: palette.onSurface }]}
+                >
+                  {t(`add.${entry}_short`)}
+                </Text>
+              </View>
+            );
+          })}
+        </View>
+      </PreviewFrame>
+    );
+  }
+  return (
+    <PreviewFrame>
+      <View style={[styles.card, styles.menu, card]}>
+        <Text
+          allowFontScaling={false}
+          style={[
+            styles.title,
+            styles.addTitle,
+            { color: palette.onSurface, borderBottomColor: hexToRgba(palette.onSurface, 0.14) },
+          ]}
+        >
+          {t("add.title")}
+        </Text>
+        {entries.map((entry) => {
+          const { icon, color } = addEntryLook(palette, entry);
+          return (
+            <View key={entry} style={styles.menuRow}>
+              <View style={[styles.chip, { backgroundColor: hexToRgba(color, 0.17) }]}>
+                <Icon source={icon} size={14} color={color} />
+              </View>
+              <Text
+                allowFontScaling={false}
+                numberOfLines={1}
+                style={[styles.label, styles.shrink, { color: palette.onSurface }]}
+              >
+                {t(`add.${entry}`)}
+              </Text>
+            </View>
+          );
+        })}
+      </View>
+    </PreviewFrame>
+  );
+}
+
 // Mirrors the map header with a name too long to leave room for every icon.
 export function HeaderIconsPreview({
   icons,
@@ -237,6 +304,17 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  addTitle: { marginHorizontal: 10, marginBottom: 2, paddingTop: 2, paddingBottom: 6, borderBottomWidth: 1 },
+  addBar: { width: 240, flexDirection: "row", padding: 8 },
+  addTile: { flex: 1, alignItems: "center", gap: 5, paddingVertical: 4 },
+  addTileIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  addTileLabel: { fontSize: 11, fontWeight: "600" },
   shrink: { flexShrink: 1 },
   title: { fontSize: 13, fontWeight: "700" },
   subtitle: { fontSize: 10 },

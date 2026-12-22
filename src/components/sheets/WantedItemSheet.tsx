@@ -26,8 +26,8 @@ type Props = {
   defaultSeason: KitSeason;
   onClose: () => void;
   onSave: (item: WantedItem | null, values: WantedFormValues) => Promise<void>;
-  // Runs once the sheet is closed.
-  onDelete: (item: WantedItem) => void;
+  // Runs once the sheet is closed. Only an existing item can be deleted.
+  onDelete?: (item: WantedItem) => void;
 };
 
 export function WantedItemSheet({ open, item, defaultSeason, onClose, onSave, onDelete }: Props) {
@@ -90,7 +90,7 @@ export function WantedItemSheet({ open, item, defaultSeason, onClose, onSave, on
           />
         </StackedRow>
       </Card>
-      {item && (
+      {item && onDelete && (
         <DangerButton
           label={t("zone.delete_item")}
           onPress={() => run(async () => () => onDelete(item))}

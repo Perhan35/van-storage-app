@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { ReactNode, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { useAppTheme } from "../../theme/useAppTheme";
@@ -9,7 +9,16 @@ import { ScanCamera } from "./ScanCamera";
 
 // Reads the barcode of a product, with the camera or typed by hand: a code can
 // be torn, and the camera refused.
-export function ProductScanner({ onCode }: { onCode: (code: string) => void }) {
+export function ProductScanner({
+  onCode,
+  paused,
+  children,
+}: {
+  onCode: (code: string) => void;
+  paused?: boolean;
+  // What was just read, right under the camera.
+  children?: ReactNode;
+}) {
   const { t } = useTranslation();
   const { palette } = useAppTheme();
   const [typed, setTyped] = useState("");
@@ -17,8 +26,10 @@ export function ProductScanner({ onCode }: { onCode: (code: string) => void }) {
 
   const confirm = () => {
     const code = normalizeBarcode(typed);
-    if (code) onCode(code);
-    else setWrong(true);
+    if (code) {
+      setTyped("");
+      onCode(code);
+    } else setWrong(true);
   };
 
   return (
@@ -30,6 +41,7 @@ export function ProductScanner({ onCode }: { onCode: (code: string) => void }) {
         deniedText={t("scan.camera_denied")}
         lamp
         wide
+        paused={paused}
         onRead={(text) => {
           // Misread: the next frame will do.
           const code = normalizeBarcode(text);
@@ -38,7 +50,7 @@ export function ProductScanner({ onCode }: { onCode: (code: string) => void }) {
           onCode(code);
         }}
       />
-      <Muted style={styles.center}>{t("scan.aim")}</Muted>
+      {children ?? <Muted style={styles.center}>{t("scan.aim")}</Muted>}
       <Card>
         <FieldRow
           key="number"

@@ -21,7 +21,6 @@ import {
   Text,
   IconButton,
   Divider,
-  FAB,
 } from "react-native-paper";
 import { borrowedLoanOf, useAppStore } from "../../src/store/useAppStore";
 import { listItemsForZone } from "../../src/db/repository";
@@ -29,7 +28,7 @@ import { Item } from "../../src/db/database";
 import { DEFAULT_LOCATION_ICON } from "../../src/db/templates";
 import { useTranslation } from "react-i18next";
 import { useAppTheme } from "../../src/theme/useAppTheme";
-import { getReadableTextColor } from "../../src/utils/color";
+import { DEFAULT_ZONE_COLOR, getReadableTextColor, sanitizeHex } from "../../src/utils/color";
 import { EditItemSheet } from "../../src/components/sheets/EditItemSheet";
 import { ItemFormValues, ItemSheet } from "../../src/components/sheets/ItemSheet";
 import { MoveToSheet, StoreInSheet } from "../../src/components/sheets/PickPlaceSheets";
@@ -40,7 +39,7 @@ import { ZoneFormValues, ZoneSheet } from "../../src/components/sheets/ZoneSheet
 import { BigButton } from "../../src/components/sheets/base/SheetUI";
 import { askConfirm, showToast } from "../../src/components/sheets/base/overlayStore";
 import { ItemRow } from "../../src/components/ItemRow";
-import { plusIcon, tagFabStyle } from "../../src/components/AddFab";
+import { AddButton } from "../../src/components/AddFab";
 import { ContextMenu } from "../../src/components/ContextMenu";
 import {
   ancestorsOf,
@@ -1026,30 +1025,17 @@ export default function ZoneDetailScreen() {
         }
       />
 
-      {/* Always painted in the zone's own color like the header above it, so
-          the add button reads as belonging to this zone rather than to the
-          app chrome — independent of zoneColorFullScreen, which only governs
-          the screen background. It therefore borrows the header's derived
-          tint for the "+" glyph. */}
-      <FAB
-        visible={!selecting}
-        icon={plusIcon}
-        color={zoneHeaderTint}
-        style={[
-          styles.fab,
-          tagFabStyle(palette.secondary),
-          {
-            backgroundColor: zone.color,
-            shadowColor: zone.color,
-            shadowOpacity: 0.35,
-            shadowOffset: { width: 0, height: 4 },
-            shadowRadius: 8,
-            bottom: insets.bottom + 16,
-          },
-        ]}
-        onPress={() => openAddItem(null)}
-        accessibilityLabel={t("zone.add_item")}
-      />
+      {/* In the zone's own color like the header above it, so the add button
+          reads as belonging to this zone rather than to the app chrome —
+          independent of zoneColorFullScreen, which only governs the screen
+          background. */}
+      {!selecting && (
+        <AddButton
+          color={sanitizeHex(zone.color, DEFAULT_ZONE_COLOR)}
+          label={t("zone.add_item")}
+          onPress={() => openAddItem(null)}
+        />
+      )}
 
       {selecting && (
         <View
@@ -1158,9 +1144,4 @@ const styles = StyleSheet.create({
   filterBar: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 1 },
   filterBarInner: { paddingTop: 8 },
   completedHeader: { paddingHorizontal: 16, paddingTop: 20, paddingBottom: 6 },
-  fab: {
-    position: "absolute",
-    right: 16,
-    bottom: 16,
-  },
 });

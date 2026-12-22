@@ -10,7 +10,7 @@ import {
 } from "react-native";
 import type { ViewInstance } from "react-native";
 import { useRouter, useNavigation, useFocusEffect, useIsFocused } from "expo-router";
-import { FAB, Text, Button, IconButton } from "react-native-paper";
+import { Text, Button, IconButton } from "react-native-paper";
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -53,14 +53,15 @@ import { useTranslation } from "react-i18next";
 import { useAppTheme } from "../src/theme/useAppTheme";
 import { ZoneFormValues, ZoneSheet } from "../src/components/sheets/ZoneSheet";
 import { ItemFormValues, ItemSheet } from "../src/components/sheets/ItemSheet";
+import { WantedFormValues, WantedItemSheet } from "../src/components/sheets/WantedItemSheet";
 import { LocationFormValues, LocationSheet } from "../src/components/sheets/LocationSheet";
 import { ExpirationSheet } from "../src/components/sheets/ExpirationSheet";
 import { TagSetupSheet } from "../src/components/sheets/TagSetupSheet";
 import { BackupReminderSheet } from "../src/components/sheets/BackupReminderSheet";
 import { LoanSheets } from "../src/components/loans/LoanSheets";
 import { InscriptionSheet } from "../src/components/sheets/InscriptionSheet";
-import { plusIcon, tagFabStyle, FAB_RADIUS_SMALL } from "../src/components/AddFab";
-import { LabelSide, LabelDef } from "../src/db/database";
+import { AddMenu } from "../src/components/AddFab";
+import { LabelSide, LabelDef, WantedItem } from "../src/db/database";
 import { getLastItemZone } from "../src/db/preferences";
 import { listItemsWithExpiration } from "../src/db/repository";
 import { getExpirationStatus } from "../src/utils/expiration";
@@ -128,6 +129,8 @@ export default function VanMapScreen() {
   const { width: windowWidth } = useWindowDimensions();
   const setActiveLocation = useAppStore((s) => s.setActiveLocation);
   const addLocation = useAppStore((s) => s.addLocation);
+  const addWantedItem = useAppStore((s) => s.addWantedItem);
+  const seasonMode = useAppStore((s) => s.seasonMode);
   // Overview vs. single-location map lives in the store (the header, defined in
   // the Stack config, reads it too). `overview` shows every location at once,
   // entered by tapping the header title — mirrors, one level up, the map->zone
@@ -138,11 +141,13 @@ export default function VanMapScreen() {
   const updateLocationLabel = useAppStore((s) => s.updateLocationLabel);
   const resetLocationLabel = useAppStore((s) => s.resetLocationLabel);
 
-  const [fabOpen, setFabOpen] = useState(false);
+  const addMenuLayout = useAppStore((s) => s.addMenuLayout);
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [addZoneVisible, setAddZoneVisible] = useState(false);
   const [addItemVisible, setAddItemVisible] = useState(false);
   // Where a new item goes unless the user says otherwise.
   const [addItemZoneId, setAddItemZoneId] = useState("");
+  const [addWantedVisible, setAddWantedVisible] = useState(false);
   const [addLocationVisible, setAddLocationVisible] = useState(false);
   const [startupOverviewVisible, setStartupOverviewVisible] = useState(false);
   const onMapShortcut = useShortcutStore((s) => s.onMap);
@@ -801,15 +806,11 @@ export default function VanMapScreen() {
     }, [checkOtherPrompts])
   );
 
-  // Edit mode and the overview both hide the FAB; close it too, for two
-  // reasons. It mustn't reappear already-open the next time it's shown — and,
-  // more importantly, an open speed dial lays a full-screen backdrop over
-  // everything, whose touch handling follows `open` alone and ignores
-  // `visible`. Left open on the way to the overview, that invisible sheet
-  // swallows every tap and pull the locations grid should have received.
+  // The menu of the "+" closes when something else takes over: it mustn't be
+  // found open on the way back, nor stay open beside the header's own menu.
   useEffect(() => {
-    if (editMode || overviewMode) setFabOpen(false);
-  }, [editMode, overviewMode]);
+    if (editMode || overviewMode || headerIconsOpen || !isFocused) setAddMenuOpen(false);
+  }, [editMode, overviewMode, headerIconsOpen, isFocused]);
 
   // Android's back button/gesture is the other way out of an edit session, and
   // this is the root screen — left alone it would drop the changes on the way
@@ -891,6 +892,15 @@ export default function VanMapScreen() {
       return () => router.push(`/zone/${zoneId}`);
     },
     [addItem, router]
+  );
+
+  const handleCreateWanted = useCallback(
+    async (_editing: WantedItem | null, { name, season, notes }: WantedFormValues) => {
+      await addWantedItem(name, season, notes);
+      // It joins the shopping list, whose count is in the header.
+      reloadShoppingCount().catch((e) => console.warn("Counting the shopping list failed", e));
+    },
+    [addWantedItem, reloadShoppingCount]
   );
 
   const handleSaveLabel = useCallback(
@@ -995,7 +1005,7 @@ export default function VanMapScreen() {
             ref={zoomRef}
             panMinPointers={1}
             onLongPress={handleCanvasLongPress}
-            longPressEnabled={!editMode && !isBorrowed}
+            longPressEnabled={!editMode && !isBorrowed && !addMenuOpen}
           >
             <VanLayoutSVG onZonePress={handleZonePress} onEditInscription={setEditingSide} />
           </ZoomableContainer>
@@ -1011,41 +1021,21 @@ export default function VanMapScreen() {
         ]}
       />
 
-      <FAB.Group
-        open={fabOpen}
-        visible={!editMode && !overviewMode}
-        icon={fabOpen ? "close" : plusIcon}
-        color={palette.headerTint}
-        actions={[
-          {
-            icon: "package-variant-plus",
-            label: t("map.add_item"),
-            onPress: openAddItem,
-            style: { borderRadius: FAB_RADIUS_SMALL },
-          },
-          ...(isBorrowed
-            ? []
-            : [
-                {
-                  icon: "shape-plus",
-                  label: t("map.add_zone"),
-                  onPress: () => setAddZoneVisible(true),
-                  style: { borderRadius: FAB_RADIUS_SMALL },
-                },
-              ]),
-        ]}
-        onStateChange={({ open }) => setFabOpen(open)}
-        fabStyle={[
-          tagFabStyle(palette.secondary),
-          {
-            backgroundColor: palette.fabBackground,
-            shadowColor: palette.fabBackground,
-            shadowOpacity: 0.35,
-            shadowOffset: { width: 0, height: 4 },
-            shadowRadius: 8,
-          },
-        ]}
-      />
+      {!editMode && !overviewMode && (
+        <AddMenu
+          open={addMenuOpen}
+          onOpenChange={setAddMenuOpen}
+          layout={addMenuLayout}
+          actions={[
+            { entry: "item", onPress: openAddItem },
+            // The plan of a borrowed location isn't ours to change.
+            ...(isBorrowed
+              ? []
+              : [{ entry: "zone" as const, onPress: () => setAddZoneVisible(true) }]),
+            { entry: "wanted", onPress: () => setAddWantedVisible(true) },
+          ]}
+        />
+      )}
 
       <InscriptionSheet
         side={editingSide}
@@ -1070,6 +1060,14 @@ export default function VanMapScreen() {
         initialZoneId={addItemZoneId}
         onClose={() => setAddItemVisible(false)}
         onSave={handleCreateItem}
+      />
+
+      <WantedItemSheet
+        open={addWantedVisible}
+        item={null}
+        defaultSeason={seasonMode}
+        onClose={() => setAddWantedVisible(false)}
+        onSave={handleCreateWanted}
       />
 
       <LocationSheet

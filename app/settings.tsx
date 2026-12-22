@@ -27,13 +27,14 @@ import {
   PINNABLE_HEADER_ICONS,
   PinnableHeaderIcon,
   useAppStore,
+  AddMenuLayout,
   ThemeMode,
   SeasonMode,
 } from "../src/store/useAppStore";
 import { useTranslation } from "react-i18next";
 import { APP_LANGUAGES, LANGUAGE_LABELS, LanguagePreference } from "../src/i18n";
 import { useAppTheme } from "../src/theme/useAppTheme";
-import { HeaderIconsPreview, MenuHeaderPreview, ZoneColorPreview } from "../src/components/AppearancePreviews";
+import { AddMenuPreview, HeaderIconsPreview, MenuHeaderPreview, ZoneColorPreview } from "../src/components/AppearancePreviews";
 import { LOANS_SUPPORTED } from "../src/loan/transport";
 import { LoanSheets } from "../src/components/loans/LoanSheets";
 import { BORROWED_ICON, LENT_ICON, LOANS_ICON, TO_REVIEW_ICON } from "../src/components/loans/LoanUI";
@@ -166,6 +167,9 @@ export default function SettingsScreen() {
   const zoneColorFullScreen = useAppStore((s) => s.zoneColorFullScreen);
   const setZoneColorFullScreen = useAppStore((s) => s.setZoneColorFullScreen);
   const reloadZoneColorFullScreen = useAppStore((s) => s.reloadZoneColorFullScreen);
+  const addMenuLayout = useAppStore((s) => s.addMenuLayout);
+  const setAddMenuLayout = useAppStore((s) => s.setAddMenuLayout);
+  const reloadAddMenuLayout = useAppStore((s) => s.reloadAddMenuLayout);
   const pinnedHeaderIcons = useAppStore((s) => s.pinnedHeaderIcons);
   const setPinnedHeaderIcons = useAppStore((s) => s.setPinnedHeaderIcons);
   const reloadPinnedHeaderIcons = useAppStore((s) => s.reloadPinnedHeaderIcons);
@@ -477,6 +481,7 @@ export default function SettingsScreen() {
     await step(reloadThemeMode);
     await step(reloadShowMenuHeader);
     await step(reloadZoneColorFullScreen);
+    await step(reloadAddMenuLayout);
     await step(reloadPinnedHeaderIcons);
     await step(reloadSeasonMode);
     await step(reloadRemindersEnabled);
@@ -940,6 +945,18 @@ export default function SettingsScreen() {
             {t("settings.zone_color_full_screen_hint")}
           </Text>
           <ZoneColorPreview fullScreen={zoneColorFullScreen} />
+          <Text variant="bodyMedium" style={styles.addMenuLabel}>
+            {t("settings.add_menu_label")}
+          </Text>
+          <SegmentedButtons
+            value={addMenuLayout}
+            onValueChange={(v) => setAddMenuLayout(v as AddMenuLayout)}
+            buttons={[
+              { value: "list", label: t("settings.add_menu_list"), icon: "format-list-bulleted" },
+              { value: "bar", label: t("settings.add_menu_bar"), icon: "dots-horizontal" },
+            ]}
+          />
+          <AddMenuPreview layout={addMenuLayout} />
           <Text variant="bodyMedium" style={styles.headerIconsLabel}>
             {t("settings.header_icons_label")}
           </Text>
@@ -1356,6 +1373,7 @@ const styles = StyleSheet.create({
   switchRowSpaced: {
     marginTop: 16,
   },
+  addMenuLabel: { marginTop: 20, marginBottom: 12 },
   // Relative so the web <select> overlay can cover the button exactly.
   languageTrigger: { position: "relative" },
   // Keeps a long label from pushing the switch off the row.

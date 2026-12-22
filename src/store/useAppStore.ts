@@ -24,6 +24,7 @@ import { ask } from "../components/sheets/base/overlayStore";
 import i18n, { applyLanguage, isLanguagePreference, LanguagePreference } from "../i18n";
 
 export type ThemeMode = "auto" | "light" | "dark";
+export type AddMenuLayout = "list" | "bar";
 export type SeasonMode = "summer" | "winter";
 
 // The map header icons that can be kept out of the ⋮ button (see MapHeaderIcons).
@@ -160,6 +161,8 @@ type AppState = {
   // Whether a zone's color washes the whole zone-detail screen (true, the
   // default) or is confined to its header (false).
   zoneColorFullScreen: boolean;
+  // What the map's "+" opens into: a titled list, or a bar of big buttons.
+  addMenuLayout: AddMenuLayout;
   // Which icons stay in the map header when a long location name folds the
   // others behind ⋮.
   pinnedHeaderIcons: PinnableHeaderIcon[];
@@ -257,6 +260,8 @@ type AppState = {
   reloadShowMenuHeader: () => Promise<void>;
   setZoneColorFullScreen: (full: boolean) => Promise<void>;
   reloadZoneColorFullScreen: () => Promise<void>;
+  setAddMenuLayout: (layout: AddMenuLayout) => Promise<void>;
+  reloadAddMenuLayout: () => Promise<void>;
   setPinnedHeaderIcons: (icons: PinnableHeaderIcon[]) => Promise<void>;
   reloadPinnedHeaderIcons: () => Promise<void>;
   setHeaderIconsFolded: (folded: boolean) => void;
@@ -445,6 +450,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   seasonMode: "summer",
   showMenuHeader: true,
   zoneColorFullScreen: true,
+  addMenuLayout: "list",
   pinnedHeaderIcons: [],
   headerIconsFolded: false,
   headerIconsOpen: false,
@@ -485,6 +491,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         await get().reloadThemeMode();
         await get().reloadShowMenuHeader();
         await get().reloadZoneColorFullScreen();
+        await get().reloadAddMenuLayout();
         await get().reloadPinnedHeaderIcons();
         await get().reloadSeasonMode();
         await get().reloadRemindersEnabled();
@@ -793,6 +800,16 @@ export const useAppStore = create<AppState>((set, get) => ({
   reloadZoneColorFullScreen: async () => {
     const stored = await getPreference("zoneColorFullScreen");
     set({ zoneColorFullScreen: stored !== "off" });
+  },
+
+  setAddMenuLayout: async (layout) => {
+    set({ addMenuLayout: layout });
+    await setPreference("addMenuLayout", layout);
+  },
+
+  reloadAddMenuLayout: async () => {
+    const stored = await getPreference("addMenuLayout");
+    set({ addMenuLayout: stored === "bar" ? "bar" : "list" });
   },
 
   setPinnedHeaderIcons: async (icons) => {

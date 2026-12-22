@@ -61,9 +61,11 @@ type Props = {
   // The zones it can go in: those of its own location, or of several for a new
   // item.
   zones: ZoneWithCount[];
-  // A new item made from a scanned product. Its zone is then left to choose,
-  // which is all there is to do when the name is known.
+  // A new item made from a scanned product. Without a name, the internet may
+  // know it.
   start?: { barcode: string; name: string };
+  // The scanned product is an item already there: opens the choice of it.
+  onLink?: () => void;
   // Where a new item goes unless the user says otherwise.
   initialZoneId?: string;
   initialParentId?: string | null;
@@ -106,6 +108,7 @@ export function ItemSheet({
   item,
   zones,
   start,
+  onLink,
   initialZoneId = "",
   initialParentId = null,
   onSave,
@@ -145,7 +148,7 @@ export function ItemSheet({
     pickedDate: string;
     androidPicker: boolean;
   }>(open, () => ({
-    page: start?.name ? "zone" : null,
+    page: null,
     moreOpen: item
       ? item.parent_id !== null ||
         item.quantity !== 1 ||
@@ -451,6 +454,16 @@ export function ItemSheet({
         </View>
       )}
 
+      {start && !start.name && onLink && (
+        <Card>
+          <LinkRow
+            key="link"
+            wideLabel
+            label={t("scan.link")}
+            onPress={() => run(async () => onLink)}
+          />
+        </Card>
+      )}
       <Card>
         <FoldRow
           key="more"
@@ -730,7 +743,12 @@ export function ItemSheet({
             }
       }
       guard={{ dirty: dirty || datePending || newTag.pending, canSave, onSave: save }}
-      onWillOpen={item || start?.name ? undefined : () => nameRef.current?.focus()}
+      // Not when a name may come by itself: the keyboard would be in the way.
+      onWillOpen={
+        item || start?.name || (start && useAppStore.getState().productLookup)
+          ? undefined
+          : () => nameRef.current?.focus()
+      }
     >
       {newTag.visible
         ? newTag.content

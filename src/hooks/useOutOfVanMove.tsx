@@ -42,5 +42,5 @@ export function useOutOfVanMove(onDone: () => void | Promise<void>) {
     <OutCountSheet request={request} onClose={() => setRequest(null)} onConfirm={confirm} />
   );
 
-  return { move, sheet };
+  return { move, sheet, asking: request !== null };
 }

@@ -19,19 +19,22 @@ type Props = {
   lamp?: boolean;
   // The camera is seen through a wide window rather than a square one.
   wide?: boolean;
+  // Something covers the camera: what it sees waits.
+  paused?: boolean;
   onRead: (text: string) => void;
 };
 
 // The camera, reading a code. The permission is asked for with a button rather
 // than at once: Android drops a request made while another is on screen, like
 // Bluetooth's when lending.
-export function ScanCamera({ types, label, askText, deniedText, lamp, wide, onRead }: Props) {
+export function ScanCamera({ types, label, askText, deniedText, lamp, wide, paused, onRead }: Props) {
   const { t } = useTranslation();
   const { palette } = useAppTheme();
   const [permission, request] = useCameraPermissions();
   const [lit, setLit] = useState(false);
-  // The same code is reported many times a second.
-  const last = useRef("");
+  // The same code is reported many times a second. It counts again once it has
+  // been out of sight for a moment.
+  const last = useRef({ data: "", at: 0 });
   useKeepAwake();
 
   if (!permission) {
@@ -68,9 +71,11 @@ export function ScanCamera({ types, label, askText, deniedText, lamp, wide, onRe
           enableTorch={lit}
           barcodeScannerSettings={{ barcodeTypes: types }}
           onBarcodeScanned={({ data }) => {
-            if (data === last.current) return;
-            last.current = data;
-            onRead(data);
+            const now = Date.now();
+            const same = data === last.current.data && now - last.current.at < SAME_CODE_MS;
+            if (paused && !same) return;
+            last.current = { data, at: now };
+            if (!same) onRead(data);
           }}
         />
       </View>
@@ -93,6 +98,8 @@ export function ScanCamera({ types, label, askText, deniedText, lamp, wide, onRe
     </View>
   );
 }
+
+const SAME_CODE_MS = 2000;
 
 const THICK = 4;
 const ROUND = 14;

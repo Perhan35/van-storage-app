@@ -51,7 +51,7 @@ The app was built specifically for a **Citroën Jumpy / T&T Vans Aventourer** co
 my-inventory-app/
 ├── app/                                  # Expo Router screens (file-based routing)
 │   ├── _layout.tsx                       # Root stack + header (edit toggle, search, settings…)
-│   ├── index.tsx                         # Van map home screen + FAB (add item / add zone)
+│   ├── index.tsx                         # Van map home screen + "+" menu (item, zone, missing item)
 │   ├── zone/[id].tsx                     # Zone detail (item list, checklist, expiration, swipe actions)
 │   ├── search.tsx                        # Item search with swipe actions
 │   ├── out-of-van.tsx                    # Items currently outside the van (zone + season filters)
@@ -142,7 +142,7 @@ All data is stored in a single SQLite file managed by `expo-sqlite`. There is no
 ## How it works
 
 1. On first launch the store calls [`init()`](src/store/useAppStore.ts) which opens the database, runs migrations, seeds default zones if the table is empty, and loads everything into the Zustand store.
-2. The home screen ([app/index.tsx](app/index.tsx)) renders the van outline + zone overlays inside a zoomable container, with a FAB for adding items/zones. Tapping a zone navigates to [app/zone/[id].tsx](app/zone/[id].tsx) where you can add/edit/move/check off items and see expiration status.
+2. The home screen ([app/index.tsx](app/index.tsx)) renders the van outline + zone overlays inside a zoomable container, with a "+" button that grows into a menu (item, zone, missing item; list or big buttons, chosen in Settings). Tapping a zone navigates to [app/zone/[id].tsx](app/zone/[id].tsx) where you can add/edit/move/check off items and see expiration status.
 3. Toggling **Edit mode** from the header replaces the read-only zone overlays with draggable/resizable handles ([src/components/ZoneEditOverlay.tsx](src/components/ZoneEditOverlay.tsx)), snapping to nearby edges, and disables zoom so the layout can be freely rearranged.
 4. Items with an `expiration_date` get a local notification scheduled via [src/notifications/reminders.ts](src/notifications/reminders.ts), fired `reminder_days` before the date; the store resyncs all reminders whenever items or the reminders-enabled setting change. On startup, if anything is expired or expiring soon, an overview dialog pops up automatically.
 5. Zones flagged as a **checklist** let items be checked off via swipe or tap, with progress reset from the zone header once everything's been used.

@@ -8,9 +8,18 @@ export type Palette = {
   surface: string;
   surfaceVariant: string;
   headerBackground: string;
-  // The map's "+" button. Separate from headerBackground so the dark bar can go
-  // near-black without the button vanishing into the page.
-  fabBackground: string;
+  // The "+" button (see AddFab). addFill colors the glass while it is a button,
+  // addCard once it has grown into the menu; the "Plain" ones stand in for them
+  // where nothing blurs what is behind. addGlow surrounds it, outside addRim.
+  addFill: string;
+  addFillPlain: string;
+  addCard: string;
+  addCardPlain: string;
+  addRim: string;
+  addGlow: string;
+  // The menu's "a zone" icon, and what is drawn on it when it is filled.
+  addZone: string;
+  onAddZone: string;
   // Header icons come in four states — headerTint (available),
   // headerTintMuted (unavailable), headerDanger and headerSuccess (the actions
   // that end an edit session) — each measured against headerBackground. How
@@ -139,7 +148,14 @@ export const lightPalette: Palette = {
   // sit near 1.5:1 here, so their hue, not their contrast, is what identifies
   // them. Deepening headerBackground is what would buy them room.
   headerBackground: "#4A90D9",
-  fabBackground: "#4A90D9",
+  addFill: "rgba(47, 111, 181, 0.82)",
+  addFillPlain: "rgba(47, 111, 181, 0.95)",
+  addCard: "rgba(255, 255, 255, 0.74)",
+  addCardPlain: "rgba(232, 243, 255, 0.98)",
+  addRim: "#FFFFFF",
+  addGlow: "#2F6FB5",
+  addZone: "#BF360C", // 5.60:1 on white
+  onAddZone: "#FFFFFF",
   headerTint: "#FFFFFF", // 3.34:1
   headerTintMuted: "#1F3F63", // 3.22:1
   headerActionTint: "#463b0f", // 3.00:1 — warm cream, reads as a color, not white
@@ -198,7 +214,14 @@ export const darkPalette: Palette = {
   surface: "#1E1E1E",
   surfaceVariant: "#2A2A2A",
   headerBackground: "#0A1826", // near-black navy, 17.93:1 against headerTint
-  fabBackground: "#15334E",
+  addFill: "rgba(60, 125, 190, 0.55)",
+  addFillPlain: "rgba(44, 90, 136, 0.96)",
+  addCard: "rgba(34, 48, 62, 0.8)",
+  addCardPlain: "rgba(29, 48, 66, 0.98)",
+  addRim: "rgba(255, 255, 255, 0.9)",
+  addGlow: "#5BA3E6",
+  addZone: "#FF8A65",
+  onAddZone: "#0B1F33",
   headerTint: "#FFFFFF",
   headerTintMuted: "#8CA5BF", // 7.04:1
   headerActionTint: "#FFFFFF", // same as headerTint — dark mode's white already reads as available
