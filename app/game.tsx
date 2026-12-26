@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { View, StyleSheet } from "react-native";
 import { Text, ActivityIndicator } from "react-native-paper";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
 import { VanLayoutSVG } from "../src/components/VanLayoutSVG";
 import { GameHud } from "../src/components/game/GameHud";
@@ -25,6 +26,7 @@ const ADVANCE_DELAY_MS = 1200;
 export default function GameScreen() {
   const { t } = useTranslation();
   const { palette } = useAppTheme();
+  const insets = useSafeAreaInsets();
   // VanLayoutSVG reads its zones straight from the store (always the active
   // location); poolZones below is the separate, app-wide pool used to pick
   // question subjects, decoupled from whichever location is on screen.
@@ -178,8 +180,15 @@ export default function GameScreen() {
 
   const isZoneQuestion = question.kind === "zone";
 
+  // The screen runs under Android's navigation bar, which would hide the rear
+  // of the van and take its taps; unlike the main map, this one can't be panned.
   return (
-    <View style={[styles.container, { backgroundColor: palette.background }]}>
+    <View
+      style={[
+        styles.container,
+        { backgroundColor: palette.background, paddingBottom: insets.bottom },
+      ]}
+    >
       <View style={styles.topSection}>
         <GameHud score={score} streak={streak} />
         <QuestionBanner
