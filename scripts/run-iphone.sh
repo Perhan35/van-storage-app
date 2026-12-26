@@ -20,6 +20,7 @@ CONFIGURATION="${1:-Debug}"
 
 BUNDLE_ID="$(plutil -extract expo.ios.bundleIdentifier raw -o - app.json)"
 WORKSPACE="$(ls -d ios/*.xcworkspace 2>/dev/null | head -1 || true)"
+SCHEME="$(basename "$WORKSPACE" .xcworkspace)"
 LOG=".expo/renew-signing.log"
 
 # Vrai si un profil non expiré existe pour cette app.
@@ -43,6 +44,46 @@ has_valid_profile() {
   return 1
 }
 
+# Identifiants des iPhone jumelés avec ce Mac, un par ligne (simulateurs exclus).
+iphone_ids() {
+  local json
+  json="$(mktemp)"
+  xcrun devicectl list devices --json-output "$json" >/dev/null 2>&1 || true
+  jq -r '.result.devices[]?.hardwareProperties
+    | select(.deviceType == "iPhone" and .reality == "physical") | .udid' "$json" 2>/dev/null || true
+  rm -f "$json"
+}
+
+# Affiche la commande à lancer pour corriger l'échec, selon l'erreur du journal.
+print_fix() {
+  local ids id
+  echo
+  if grep -qiE "No Accounts?[: ]|session has expired|Unable to log in|No account for team" "$LOG"; then
+    echo "==> Xcode n'est plus connecté à ton compte Apple. Ouvre le projet :"
+    echo
+    echo "    open \"$ROOT/$WORKSPACE\""
+    echo
+    echo "    Reconnecte-toi dans Xcode > Settings > Apple Accounts, puis relance ta commande."
+  elif grep -q "errSecInternalComponent" "$LOG"; then
+    echo "==> Le trousseau du Mac est verrouillé. Déverrouille-le, puis relance ta commande :"
+    echo
+    echo "    security unlock-keychain ~/Library/Keychains/login.keychain-db"
+  else
+    ids="$(iphone_ids)"
+    id="ID_DE_TON_IPHONE"
+    if [ -n "$ids" ] && [ "$(wc -l <<<"$ids")" -eq 1 ]; then id="$ids"; fi
+    echo "==> Branche et déverrouille l'iPhone, lance cette commande, puis relance la tienne :"
+    echo
+    echo "    cd \"$ROOT\" && xcodebuild -workspace \"$WORKSPACE\" -scheme \"$SCHEME\" -configuration $CONFIGURATION -destination id=$id -allowProvisioningUpdates -allowProvisioningDeviceRegistration build"
+    if [ "$id" = "ID_DE_TON_IPHONE" ]; then
+      echo
+      echo "    Pour trouver l'identifiant (UDID) : xcrun devicectl list devices"
+    fi
+  fi
+  echo
+  echo "    Journal complet : $ROOT/$LOG"
+}
+
 # Sans projet natif ou sans équipe, Expo configure lui-même la signature.
 if [ -n "$WORKSPACE" ] \
   && grep -q "DEVELOPMENT_TEAM = " ios/*.xcodeproj/project.pbxproj \
@@ -51,7 +92,7 @@ if [ -n "$WORKSPACE" ] \
   mkdir -p .expo
   if ! xcodebuild \
     -workspace "$WORKSPACE" \
-    -scheme "$(basename "$WORKSPACE" .xcworkspace)" \
+    -scheme "$SCHEME" \
     -configuration "$CONFIGURATION" \
     -destination 'generic/platform=iOS' \
     -allowProvisioningUpdates \
@@ -60,10 +101,15 @@ if [ -n "$WORKSPACE" ] \
     COMPILER_INDEX_STORE_ENABLE=NO \
     build >"$LOG" 2>&1; then
     grep -E "error:" "$LOG" >&2 || tail -20 "$LOG" >&2
-    echo "==> Échec du renouvellement. Journal complet : $LOG" >&2
+    echo "==> Échec du renouvellement du profil." >&2
+    print_fix >&2
     exit 1
   fi
-  has_valid_profile || { echo "==> Aucun profil valide après le renouvellement. Journal : $LOG" >&2; exit 1; }
+  if ! has_valid_profile; then
+    echo "==> Aucun profil valide après le renouvellement." >&2
+    print_fix >&2
+    exit 1
+  fi
 fi
 
 exec npx expo run:ios --device --configuration "$CONFIGURATION" "$@"
