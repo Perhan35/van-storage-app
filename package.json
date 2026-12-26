@@ -6,8 +6,8 @@
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
-    "iphone": "expo run:ios --device",
-    "iphone:release": "expo run:ios --device --configuration Release",
+    "iphone": "./scripts/run-iphone.sh Debug",
+    "iphone:release": "./scripts/run-iphone.sh Release",
     "web": "expo start --web"
   },
   "dependencies": {

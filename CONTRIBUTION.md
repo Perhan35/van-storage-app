@@ -217,7 +217,7 @@ brew install cocoapods
 Simplest path. Plug the iPhone into the Mac with a USB cable, then:
 
 ```bash
-npx expo run:ios --device --configuration Release
+npm run iphone:release
 ```
 
 Xcode compiles the app and installs it straight onto the connected phone. On the **first**
@@ -228,7 +228,9 @@ run:
 2. On the phone, trust the developer certificate: **Settings → General → VPN & Device
    Management → (your Apple ID) → Trust**.
 
-The app then works for **7 days**; re-run the same command to reinstall and reset the timer.
+The app then works for **7 days**; once it has expired, re-run the same command to renew the
+signing profile and reinstall. [scripts/run-iphone.sh](scripts/run-iphone.sh) does the renewal
+only when the profile is missing or expired, which plain `expo run:ios` does not do.
 SQLite data is preserved across reinstalls (as long as you don't delete the app).
 
 ### Option 2 — Standalone `.ipa` + SideStore (auto-refresh, no weekly cable)
