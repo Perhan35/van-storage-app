@@ -18,6 +18,7 @@ import * as repo from "../db/repository";
 import { applyDecisions, closeLentLoan, eraseBorrowedLoan, listLoans, Loan } from "../db/loans";
 import type { DeleteItemMode, NameChange, PurchaseUndo } from "../db/repository";
 import { cancelAllReminders, requestNotificationPermissions, syncReminders } from "../notifications/reminders";
+import { parseSnoozes, snoozeDate } from "../utils/reminder";
 import { getTemplate, Outline } from "../db/templates";
 import { findTagByName, ItemTags, TagInput } from "../utils/tags";
 import { ask } from "../components/sheets/base/overlayStore";
@@ -287,6 +288,8 @@ type AppState = {
   removeRecentSearch: (query: string) => Promise<void>;
   reloadRecentSearches: () => Promise<void>;
   syncRemindersIfEnabled: () => Promise<void>;
+  // Brings an item's reminder back tomorrow. False: it has no date any more.
+  snoozeReminder: (itemId: string) => Promise<boolean>;
   reloadLoans: () => Promise<void>;
   // After a loan started, came back or ended: everything it may have changed.
   refreshAfterLoan: () => Promise<void>;
@@ -541,6 +544,9 @@ export const useAppStore = create<AppState>((set, get) => ({
         // tour. Dismissing it records the preference so it never auto-opens again.
         const tutorialShown = await getPreference("tutorialShown");
         set({ initialized: true, tutorialVisible: tutorialShown !== "yes" });
+        // Those scheduled by an older version have neither the place nor the
+        // buttons.
+        scheduleReminderSync(get);
       } catch (err) {
         set({ initError: err instanceof Error ? err.message : String(err) });
       }
@@ -643,12 +649,15 @@ export const useAppStore = create<AppState>((set, get) => ({
     await repo.instantiateTemplate(id, template);
     await get().reloadLocations();
     await get().setActiveLocation(id);
+    // Reminders name the location once there are several.
+    scheduleReminderSync(get);
     return id;
   },
 
   renameLocation: async (locationId, name, icon) => {
     await repo.updateLocation(locationId, name, icon);
     await get().reloadLocations();
+    scheduleReminderSync(get);
   },
 
   deleteLocation: async (locationId) => {
@@ -659,6 +668,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     await repo.deleteLocation(locationId);
     await get().reloadLocations();
     await get().reloadLoans();
+    scheduleReminderSync(get);
     set((s) => {
       if (!(locationId in s.zonesByLocation)) return {};
       const next = { ...s.zonesByLocation };
@@ -830,6 +840,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ languagePreference: preference });
     await applyLanguage(preference);
     await setPreference("language", preference);
+    scheduleReminderSync(get);
   },
 
   // Mirrors reloadThemeMode, plus the side effect of actually switching i18n:
@@ -1008,6 +1019,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   syncRemindersIfEnabled: async () => {
     if (!get().remindersEnabled) return;
     const items = await repo.listAllItems();
+    const snoozes = parseSnoozes(await getPreference(repo.REMINDER_SNOOZES_KEY));
     // Once it is back, a lent location is the owner's again, whatever is left
     // to review.
     const muted = new Set(
@@ -1017,7 +1029,26 @@ export const useAppStore = create<AppState>((set, get) => ({
             .loans.filter((loan) => !loan.returned)
             .map((loan) => loan.locationId)
     );
-    await syncReminders(items.filter((item) => !muted.has(item.location_id)));
+    await syncReminders(items, {
+      snoozes,
+      mutedLocations: muted,
+      showLocation: get().locations.length > 1,
+    });
+  },
+
+  snoozeReminder: async (itemId) => {
+    const expires = (await repo.getItemPlace(itemId))?.expiration_date;
+    if (!expires) return false;
+    const stored = parseSnoozes(await getPreference(repo.REMINDER_SNOOZES_KEY));
+    // Those already past are done with.
+    const snoozes = Object.fromEntries(
+      Object.entries(stored).filter(([, snooze]) => snooze.at > Date.now())
+    );
+    snoozes[itemId] = { at: snoozeDate().getTime(), expires };
+    await setPreference(repo.REMINDER_SNOOZES_KEY, JSON.stringify(snoozes));
+    // Still starting: the pass at the end of startup takes it in.
+    if (get().initialized) await get().syncRemindersIfEnabled();
+    return true;
   },
 
   reloadLoans: async () => {
@@ -1131,6 +1162,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   setItemQuantity: async (itemId, quantity) => {
     await repo.setItemQuantity(itemId, quantity);
     await refreshAllZones(get);
+    scheduleReminderSync(get);
   },
 
   setItemToBuy: async (itemId, toBuy) => {
@@ -1152,9 +1184,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   purchaseItem: async (itemId, bought, keepOld, check) => {
     const undo: PurchaseUndo = await repo.purchaseItem(itemId, bought, keepOld, check);
     await refreshAllZones(get);
+    scheduleReminderSync(get);
     return async () => {
       await repo.undoPurchaseItem(undo);
       await refreshAllZones(get);
+      scheduleReminderSync(get);
     };
   },
 
@@ -1231,11 +1265,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   moveItem: async (itemId, newZoneId) => {
     await repo.moveItem(itemId, newZoneId);
     await refreshAllZones(get);
+    scheduleReminderSync(get);
   },
 
   // Stays within one zone, so no zone count changes: nothing to refresh.
   setItemParent: async (itemId, parentId) => {
     await repo.setItemParent(itemId, parentId);
+    scheduleReminderSync(get);
   },
 
   // Every location, not just the active one: the map's "still in the van"
@@ -1310,10 +1346,12 @@ export const useAppStore = create<AppState>((set, get) => ({
   updateZone: async (zoneId, name, color, fillOpacity, checklist, shopUnchecked) => {
     await repo.updateZone(zoneId, name, color, fillOpacity, checklist, shopUnchecked);
     await get().loadZones();
+    scheduleReminderSync(get);
   },
 
   deleteZone: async (zoneId) => {
     await repo.deleteZone(zoneId);
+    scheduleReminderSync(get);
     // Structural change: past geometry snapshots no longer match the zone set.
     set({ undoStack: [], redoStack: [] });
     await get().loadZones();
@@ -1355,6 +1393,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const id2 = generateId();
 
     await repo.splitZoneInDb(zone, id1, id2, geom1, geom2, suffix1, suffix2);
+    scheduleReminderSync(get);
 
     set({ undoStack: [], redoStack: [] });
     await get().loadZones();

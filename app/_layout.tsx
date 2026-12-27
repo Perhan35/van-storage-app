@@ -10,6 +10,7 @@ import { useAppStore } from "../src/store/useAppStore";
 import { useAppTheme } from "../src/theme/useAppTheme";
 import { paperDarkTheme, paperLightTheme, darkPalette, lightPalette } from "../src/theme/palette";
 import { configureNotificationHandler } from "../src/notifications/reminders";
+import { ReminderTaps } from "../src/notifications/ReminderTaps";
 import { OnboardingTutorial } from "../src/components/OnboardingTutorial";
 import { AnimatedSplash } from "../src/components/AnimatedSplash";
 import { HeaderBubble } from "../src/components/HeaderBubble";
@@ -271,6 +272,7 @@ export default function RootLayout() {
           </Stack>
         </SheetRoot>
         <AppShortcuts />
+        <ReminderTaps />
         <OnboardingTutorial />
         <AnimatedSplash ready={startupDone} onDone={setSplashDone} />
       </PaperProvider>

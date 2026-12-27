@@ -2,8 +2,8 @@ import { useEffect, useRef } from "react";
 import { AppState } from "react-native";
 import { useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
-import { closeOpenSheets } from "../components/sheets/base/overlayStore";
 import { useAppStore } from "../store/useAppStore";
+import { makeRoom } from "./makeRoom";
 import { isShortcut, nativeShortcuts, Shortcut, SHORTCUTS } from "./native";
 import { useShortcutStore } from "./shortcutStore";
 
@@ -75,16 +75,4 @@ export function AppShortcuts() {
   }, [pending, ready, router]);
 
   return null;
-}
-
-// Leaves what is open, asking about unsaved changes. False: the user stays.
-async function makeRoom(): Promise<boolean> {
-  if (!(await closeOpenSheets())) return false;
-  // Out of the outline first, then out of editing the zones.
-  if (useAppStore.getState().outlineEditMode) {
-    await useAppStore.getState().requestDiscard();
-    if (useAppStore.getState().outlineEditMode) return false;
-  }
-  await useAppStore.getState().requestDiscard();
-  return !useAppStore.getState().editMode;
 }

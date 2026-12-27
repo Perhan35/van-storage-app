@@ -19,7 +19,7 @@ The app was built specifically for a **Citroën Jumpy / T&T Vans Aventourer** co
 - **Long titles** — when a location's name (or, with the cart showing, the app's) doesn't fit beside the header buttons, they fold behind ⋮; pressing it unrolls them over the title, and they fold back after 5 seconds. A title that still doesn't fit scrolls. Settings choose which buttons always stay visible
 - **Checklists** — mark a zone as a checklist (e.g. a packing list) so its items can be individually checked off, with a one-tap reset for the whole zone
 - **Expiration tracking** — set an expiration date and reminder lead time (in days) per item; a startup sheet surfaces anything expired or expiring soon, and Settings has a full expiration overview, its button already counting what's expired, expiring soon and up to date
-- **Push notification reminders** — local notifications are scheduled automatically ahead of each item's expiration date (device build only, not on web or in Expo Go)
+- **Push notification reminders** — local notifications are scheduled automatically ahead of each item's expiration date, saying where the item is, with buttons to show it or be reminded again tomorrow (device build only, not on web or in Expo Go)
 - **Swipe actions** — swipe items left/right in zone and search views to toggle out-of-van status or (in checklist zones) checked status
 - **Search** — full-text search across item names and notes, with the same swipe actions as the zone view
 - **Barcode scanning** — scan a product from the search screen: the app shows where it is, with buttons to open it, add one more, or take it out / put it back. A product it doesn't know opens the new-item form at once; the form can also give the barcode to an existing item. **My shopping**, from the scanner or the Shopping screen, scans everything in a row into a list, then puts it all away at once. The digits can also be typed. The new-item form has the same scanner at its top right. If you agree (it asks once, and there is a switch in Settings), the app looks up the name of an unknown product on [Open Food Facts](https://world.openfoodfacts.org/). Short codes that shops give to their own products (Lidl, Norma…) can stand for several things: the name found is then only suggested
@@ -102,7 +102,8 @@ my-inventory-app/
 │   │   └── seed.ts                       # Default zones for first launch
 │   ├── loan/                             # What two phones say to each other: Bluetooth, encryption, payload, diff
 │   ├── notifications/
-│   │   └── reminders.ts                  # Schedules/cancels local expiration-reminder notifications
+│   │   ├── reminders.ts                  # Schedules/cancels local expiration-reminder notifications
+│   │   └── ReminderTaps.tsx              # Follows a tap on a reminder or on its buttons
 │   ├── game/
 │   │   └── questions.ts                  # Trivia question generation
 │   ├── theme/

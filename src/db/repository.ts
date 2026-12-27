@@ -47,6 +47,8 @@ export const BORROWED_LOCATION_PREFIX = "loan-";
 
 // Set once the app has offered to create the first tags (see checkTagSetup).
 export const TAG_SETUP_SEEN_KEY = "tagSetupSeen";
+// Reminders put off until the next day (see utils/reminder).
+export const REMINDER_SNOOZES_KEY = "reminderSnoozes";
 
 // Whether backups are protected by a password (see utils/backupProtection.ts).
 export const PRODUCT_LOOKUP_KEY = "productLookup";
@@ -888,12 +890,26 @@ export function listItemsWithExpiration(): Promise<ItemWithExpiration[]> {
   );
 }
 
-export function listAllItems(): Promise<
-  (Item & { zone_name: string; location_id: string; location_icon: string })[]
-> {
+// Where an item is right now; null once it is gone.
+export function getItemPlace(
+  itemId: string
+): Promise<{ zone_id: string; location_id: string; expiration_date: string | null } | null> {
   return withDb((db) =>
-    db.getAllAsync<Item & { zone_name: string; location_id: string; location_icon: string }>(
-      `SELECT i.*, z.name as zone_name, z.location_id as location_id, l.icon as location_icon
+    db.getFirstAsync<{ zone_id: string; location_id: string; expiration_date: string | null }>(
+      `SELECT i.zone_id, z.location_id, i.expiration_date
+       FROM items i
+       JOIN zones z ON i.zone_id = z.id
+       WHERE i.id = ?`,
+      [itemId]
+    )
+  );
+}
+
+export function listAllItems(): Promise<ItemWithExpiration[]> {
+  return withDb((db) =>
+    db.getAllAsync<ItemWithExpiration>(
+      `SELECT i.*, z.name as zone_name, z.location_id as location_id, l.name as location_name,
+              l.icon as location_icon
        FROM items i
        JOIN zones z ON i.zone_id = z.id
        JOIN locations l ON z.location_id = l.id
@@ -1460,6 +1476,7 @@ const DEVICE_PREFERENCES = [
   "activeLocationId",
   TAG_SETUP_SEEN_KEY,
   RENAME_UNDO_KEY,
+  REMINDER_SNOOZES_KEY,
   BACKUP_PROTECTED_KEY,
   PRODUCT_LOOKUP_KEY,
 ];
