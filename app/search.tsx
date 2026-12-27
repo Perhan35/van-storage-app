@@ -41,6 +41,7 @@ export default function SearchScreen() {
   const setItemChecked = useAppStore((s) => s.setItemChecked);
   const zonesByLocation = useAppStore((s) => s.zonesByLocation);
   const recentSearches = useAppStore((s) => s.recentSearches);
+  const leftHanded = useAppStore((s) => s.leftHanded);
   const addRecentSearch = useAppStore((s) => s.addRecentSearch);
   const removeRecentSearch = useAppStore((s) => s.removeRecentSearch);
   // Frozen at mount, same reasoning as the out-of-van screen: search either
@@ -317,22 +318,30 @@ export default function SearchScreen() {
               {t("search.recent_title")}
             </Text>
           }
-          renderItem={({ item }) => (
-            <List.Item
-              title={item}
-              left={(props) => <List.Icon {...props} icon="history" />}
-              right={(props) => (
-                <IconButton
-                  {...props}
-                  icon="close"
-                  size={18}
-                  onPress={() => removeRecentSearch(item)}
-                  accessibilityLabel={t("search.recent_remove", { query: item })}
-                />
-              )}
-              onPress={() => selectRecentSearch(item)}
-            />
-          )}
+          renderItem={({ item }) => {
+            const remove = (props: object) => (
+              <IconButton
+                {...props}
+                icon="close"
+                size={18}
+                onPress={() => removeRecentSearch(item)}
+                accessibilityLabel={t("search.recent_remove", { query: item })}
+              />
+            );
+            return (
+              <List.Item
+                title={item}
+                left={(props) => (
+                  <>
+                    {leftHanded && remove({ style: styles.recentRemove })}
+                    <List.Icon {...props} icon="history" />
+                  </>
+                )}
+                right={leftHanded ? undefined : remove}
+                onPress={() => selectRecentSearch(item)}
+              />
+            );
+          }}
           ItemSeparatorComponent={Divider}
         />
       ) : (
@@ -438,5 +447,6 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   searchbar: { margin: 12 },
   emptyContainer: { padding: 32, alignItems: "center" },
+  recentRemove: { marginLeft: 8, marginRight: -8 },
   recentTitle: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 4 },
 });

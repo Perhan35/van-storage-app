@@ -2,6 +2,7 @@ import React, { ReactNode } from "react";
 import { Platform, Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import type { StyleProp, TextInputInstance, TextInputProps, TextStyle, ViewStyle } from "react-native";
 import { Icon } from "react-native-paper";
+import { useAppStore } from "../../../store/useAppStore";
 import { useAppTheme } from "../../../theme/useAppTheme";
 import { useTextSelectionFix } from "../../../hooks/useTextSelectionFix";
 import type { QuestionTone } from "./overlayStore";
@@ -421,6 +422,7 @@ export function SwitchRow({
   muted?: boolean;
 }) {
   const { palette } = useAppTheme();
+  const leftHanded = useAppStore((s) => s.leftHanded);
   return (
     <Pressable
       accessibilityRole="switch"
@@ -428,13 +430,23 @@ export function SwitchRow({
       accessibilityHint={hint}
       accessibilityState={{ checked: value }}
       onPress={() => onChange(!value)}
-      style={[styles.row, styles.paddedRow]}
+      style={[styles.row, styles.paddedRow, leftHanded && styles.mirrored]}
     >
       <View style={styles.flex}>
-        <Text style={[styles.value, { color: muted ? palette.sheetMuted : palette.onSurface }]}>
+        <Text
+          style={[
+            styles.value,
+            { color: muted ? palette.sheetMuted : palette.onSurface },
+            leftHanded && styles.textRight,
+          ]}
+        >
           {label}
         </Text>
-        {!!hint && <Text style={[styles.hint, { color: palette.sheetMuted }]}>{hint}</Text>}
+        {!!hint && (
+          <Text style={[styles.hint, { color: palette.sheetMuted }, leftHanded && styles.textRight]}>
+            {hint}
+          </Text>
+        )}
       </View>
       {/* The whole row is the switch for a screen reader. */}
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
@@ -451,12 +463,23 @@ export function SwitchRow({
   );
 }
 
-// Label on the left, a control (stepper) on the right.
+// Label on the left, a control (stepper) on the right. The other way round in
+// left-handed mode.
 export function ControlRow({ label, children }: { label: string; children: ReactNode }) {
   const { palette } = useAppTheme();
+  const leftHanded = useAppStore((s) => s.leftHanded);
   return (
-    <View style={[styles.row, styles.controlRow]}>
-      <Text style={[styles.label, styles.flex, { color: palette.sheetMuted }]}>{label}</Text>
+    <View style={[styles.row, leftHanded ? styles.controlRowLeft : styles.controlRow]}>
+      <Text
+        style={[
+          styles.label,
+          styles.flex,
+          { color: palette.sheetMuted },
+          leftHanded && styles.textRight,
+        ]}
+      >
+        {label}
+      </Text>
       {children}
     </View>
   );
@@ -495,6 +518,14 @@ export function PickRow({
   onPress: () => void;
 }) {
   const { palette } = useAppTheme();
+  const leftHanded = useAppStore((s) => s.leftHanded);
+  const box = checkbox && (
+    <Icon
+      source={selected ? "checkbox-marked" : "checkbox-blank-outline"}
+      size={26}
+      color={selected ? palette.kitAction : palette.sheetMuted}
+    />
+  );
   return (
     <Pressable
       accessibilityRole={checkbox ? "checkbox" : "radio"}
@@ -508,18 +539,12 @@ export function PickRow({
         pressed && { backgroundColor: palette.sheetSoft },
       ]}
     >
+      {leftHanded && box}
       {!!dot && <ColorDot color={dot} size={18} />}
       {!!icon && <Icon source={icon} size={22} color={palette.sheetMuted} />}
       <Text style={[styles.value, styles.flex, { color: palette.onSurface }]}>{label}</Text>
-      {checkbox ? (
-        <Icon
-          source={selected ? "checkbox-marked" : "checkbox-blank-outline"}
-          size={26}
-          color={selected ? palette.kitAction : palette.sheetMuted}
-        />
-      ) : (
-        selected && <Icon source="check-bold" size={22} color={palette.kitAction} />
-      )}
+      {!leftHanded && box}
+      {!checkbox && selected && <Icon source="check-bold" size={22} color={palette.kitAction} />}
     </Pressable>
   );
 }
@@ -542,13 +567,18 @@ export function ListRow({
   onPress: () => void;
 }) {
   const { palette } = useAppTheme();
+  const leftHanded = useAppStore((s) => s.leftHanded);
   return (
-    <View style={styles.listRow}>
+    <View style={[styles.listRow, leftHanded && styles.listRowLeft]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${title}, ${subtitle}`}
         onPress={onPress}
-        style={({ pressed }) => [styles.listRowMain, { opacity: pressed ? 0.5 : 1 }]}
+        style={({ pressed }) => [
+          styles.listRowMain,
+          leftHanded && styles.listRowMainLeft,
+          { opacity: pressed ? 0.5 : 1 },
+        ]}
       >
         {left}
         <View style={styles.flex}>
@@ -758,6 +788,10 @@ const styles = StyleSheet.create({
   },
   paddedRow: { paddingVertical: 8 },
   controlRow: { paddingRight: 6 },
+  // Left-handed mode: the control first, the text against the right edge.
+  mirrored: { flexDirection: "row-reverse" },
+  controlRowLeft: { flexDirection: "row-reverse", paddingLeft: 6 },
+  textRight: { textAlign: "right" },
   multilineRow: { alignItems: "flex-start", paddingTop: 14, paddingBottom: 12 },
   stackedRow: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 14, gap: 10 },
   label: { fontSize: 16, lineHeight: 22 },
@@ -784,6 +818,8 @@ const styles = StyleSheet.create({
     paddingLeft: 16,
     paddingRight: 8,
   },
+  listRowLeft: { flexDirection: "row-reverse", paddingRight: 0, paddingLeft: 10 },
+  listRowMainLeft: { paddingLeft: 10, paddingRight: 16 },
   roundButton: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
   muted: { fontSize: 16, lineHeight: 22 },
   pill: { flexDirection: "row", borderWidth: 1, borderRadius: 23, overflow: "hidden" },

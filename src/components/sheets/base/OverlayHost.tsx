@@ -10,6 +10,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
+import { useAppStore } from "../../../store/useAppStore";
 import { useAppTheme } from "../../../theme/useAppTheme";
 import { BigButton } from "./SheetUI";
 import { cancelQuestion, hideToast, useOverlayStore } from "./overlayStore";
@@ -163,6 +164,7 @@ function QuestionCard() {
 function ToastBar() {
   const toast = useOverlayStore((s) => s.toast);
   const overSheet = useOverlayStore((s) => s.openSheets > 0);
+  const leftHanded = useAppStore((s) => s.leftHanded);
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const opacity = useSharedValue(0);
@@ -192,8 +194,9 @@ function ToastBar() {
       style={[
         styles.toast,
         overSheet
-          ? { bottom: insets.bottom + ABOVE_SHEET_BUTTON, right: 16 }
-          : { bottom: insets.bottom + 18 },
+          ? { bottom: insets.bottom + ABOVE_SHEET_BUTTON, left: 16, right: 16 }
+          : // Leaves the "+" button in the bottom corner free.
+            { bottom: insets.bottom + 18, left: leftHanded ? 92 : 16, right: leftHanded ? 16 : 92 },
         barStyle,
       ]}
     >
@@ -237,11 +240,8 @@ const styles = StyleSheet.create({
   title: { fontSize: 17, fontWeight: "600", textAlign: "center", paddingTop: 4, paddingHorizontal: 8 },
   message: { fontSize: 16, lineHeight: 22, textAlign: "center", paddingHorizontal: 8 },
   buttons: { gap: 8 },
-  // Leaves the "+" button at the bottom right free.
   toast: {
     position: "absolute",
-    left: 16,
-    right: 92,
     maxWidth: 480,
     minHeight: 54,
     borderRadius: 14,

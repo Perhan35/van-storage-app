@@ -103,6 +103,8 @@
   "settings.theme_auto": "Auto",
   "settings.theme_light": "Hell",
   "settings.theme_dark": "Dunkel",
+  "settings.left_handed_label": "Linkshänder-Modus",
+  "settings.left_handed_hint": "Setzt die +-Schaltfläche und die anderen Tasten nach links, nah am Daumen.",
   "settings.menu_header_label": "Name oben im Menü",
   "settings.menu_header_hint": "Wenn du das Menü eines Gegenstands (⋮) oder eines Orts (lange drücken) öffnest, steht der Name ganz oben.",
   "settings.zone_color_full_screen_label": "Farbiger Hintergrund in Zonen",

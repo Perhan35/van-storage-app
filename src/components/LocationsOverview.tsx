@@ -47,6 +47,7 @@ export function LocationsOverview({ onSelectLocation, onCreateNew }: Props) {
   const locations = useAppStore((s) => s.locations);
   const zonesByLocation = useAppStore((s) => s.zonesByLocation);
   const loans = useAppStore((s) => s.loans);
+  const leftHanded = useAppStore((s) => s.leftHanded);
   const renameLocation = useAppStore((s) => s.renameLocation);
   const deleteLocation = useAppStore((s) => s.deleteLocation);
   const setActiveLocation = useAppStore((s) => s.setActiveLocation);
@@ -272,7 +273,11 @@ export function LocationsOverview({ onSelectLocation, onCreateNew }: Props) {
               accessibilityLabel={t("location.more", { name: loc.name })}
               onPress={(e) => openMenu(loc, e)}
               hitSlop={4}
-              style={({ pressed }) => [styles.more, pressed && styles.morePressed]}
+              style={({ pressed }) => [
+                styles.more,
+                leftHanded ? styles.moreLeft : styles.moreRight,
+                pressed && styles.morePressed,
+              ]}
             >
               <Icon source="dots-vertical" size={22} color={palette.onSurfaceVariant} />
             </Pressable>
@@ -375,12 +380,13 @@ const styles = StyleSheet.create({
   more: {
     position: "absolute",
     top: 0,
-    right: 0,
     width: 40,
     height: 40,
     alignItems: "center",
     justifyContent: "center",
   },
+  moreRight: { right: 0 },
+  moreLeft: { left: 0 },
   morePressed: { opacity: 0.4 },
   newTile: {
     alignItems: "center",

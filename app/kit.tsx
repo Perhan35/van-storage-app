@@ -42,6 +42,7 @@ export default function KitScreen() {
   const seasonMode = useAppStore((s) => s.seasonMode);
   const setActiveLocation = useAppStore((s) => s.setActiveLocation);
   const locations = useAppStore((s) => s.locations);
+  const leftHanded = useAppStore((s) => s.leftHanded);
   // Frozen at mount, like search and the out-of-van screen: opened from a
   // location, the kit covers that location only; opened from the
   // all-locations overview, it covers every location. A borrowed location has
@@ -274,12 +275,12 @@ export default function KitScreen() {
     },
   ];
 
-  const sectionHeader = (title: string, right?: React.ReactNode) => (
-    <View style={styles.sectionHeader}>
+  const sectionHeader = (title: string, button?: React.ReactNode) => (
+    <View style={[styles.sectionHeader, leftHanded && !!button && styles.sectionHeaderLeft]}>
       <Text variant="labelLarge" style={[styles.sectionTitle, { color: palette.onSurfaceVariant }]}>
         {title}
       </Text>
-      {right}
+      {button}
     </View>
   );
 
@@ -367,7 +368,7 @@ export default function KitScreen() {
               <Button
                 compact
                 textColor={palette.onSurface}
-                style={styles.bannerAction}
+                style={leftHanded ? styles.bannerActionLeft : styles.bannerAction}
                 onPress={() => setChangeoverVisible(true)}
               >
                 {t("kit.banner_action")}
@@ -447,80 +448,92 @@ export default function KitScreen() {
                   ) : undefined
                 )}
                 {kit.home.length === 0 && groupEmpty}
-                {kit.home.map((item) => (
-                  <View key={item.id} style={{ backgroundColor: palette.surface }}>
-                    <List.Item
-                      title={item.name}
-                      description={t("kit.home_place", { place: placeOf(item) })}
-                      onPress={() => openItem(item)}
-                      left={(props) => (
-                        <List.Icon {...props} icon="export" color={palette.kitHome} />
-                      )}
-                      right={() => (
-                        <Button
-                          mode="outlined"
-                          compact
-                          icon={item.location_icon}
-                          style={styles.rowButton}
-                          onPress={() => run(() => setItemsOutOfVan([item.id], false))}
-                        >
-                          {t("kit.load")}
-                        </Button>
-                      )}
-                    />
-                    <Divider />
-                  </View>
-                ))}
+                {kit.home.map((item) => {
+                  const load = (
+                    <Button
+                      mode="outlined"
+                      compact
+                      icon={item.location_icon}
+                      style={leftHanded ? styles.rowButtonLeft : styles.rowButton}
+                      onPress={() => run(() => setItemsOutOfVan([item.id], false))}
+                    >
+                      {t("kit.load")}
+                    </Button>
+                  );
+                  return (
+                    <View key={item.id} style={{ backgroundColor: palette.surface }}>
+                      <List.Item
+                        title={item.name}
+                        description={t("kit.home_place", { place: placeOf(item) })}
+                        onPress={() => openItem(item)}
+                        left={(props) => (
+                          <>
+                            {leftHanded && load}
+                            <List.Icon {...props} icon="export" color={palette.kitHome} />
+                          </>
+                        )}
+                        right={leftHanded ? undefined : () => load}
+                      />
+                      <Divider />
+                    </View>
+                  );
+                })}
               </>
             )}
 
             {shows("missing") && (
               <>
                 {sectionHeader(t("kit.section_missing", { count: kit.missing.length }))}
-                {kit.missing.map((item) => (
-                  <View
-                    key={item.id}
-                    style={{ backgroundColor: palette.surface }}
-                    onLayout={(e) => {
-                      const y = e.nativeEvent.layout.y;
-                      rowYRef.current.set(item.id, y);
-                      if (pendingScrollIdRef.current !== item.id) return;
-                      pendingScrollIdRef.current = null;
-                      scrollToRow(y);
-                    }}
-                  >
-                    <HighlightFlashRow
-                      active={highlightedId === item.id}
-                      color={palette.primary}
-                      onDone={handleHighlightDone}
+                {kit.missing.map((item) => {
+                  const haveIt = (
+                    <Button
+                      mode="contained"
+                      compact
+                      buttonColor={palette.kitAction}
+                      textColor={palette.onKitAction}
+                      style={leftHanded ? styles.rowButtonLeft : styles.rowButton}
+                      onPress={() => setFulfilling(item)}
                     >
-                      <List.Item
-                        title={item.name}
-                        titleStyle={{ color: palette.onSurfaceVariant }}
-                        description={item.notes || undefined}
-                        onPress={() => setWantedSheetItem(item)}
-                        left={(props) => (
-                          <View style={props.style}>
-                            <View style={[styles.dashedDot, { borderColor: palette.onSurfaceVariant }]} />
-                          </View>
-                        )}
-                        right={() => (
-                          <Button
-                            mode="contained"
-                            compact
-                            buttonColor={palette.kitAction}
-                            textColor={palette.onKitAction}
-                            style={styles.rowButton}
-                            onPress={() => setFulfilling(item)}
-                          >
-                            {t("kit.have_it")}
-                          </Button>
-                        )}
-                      />
-                    </HighlightFlashRow>
-                    <Divider />
-                  </View>
-                ))}
+                      {t("kit.have_it")}
+                    </Button>
+                  );
+                  return (
+                    <View
+                      key={item.id}
+                      style={{ backgroundColor: palette.surface }}
+                      onLayout={(e) => {
+                        const y = e.nativeEvent.layout.y;
+                        rowYRef.current.set(item.id, y);
+                        if (pendingScrollIdRef.current !== item.id) return;
+                        pendingScrollIdRef.current = null;
+                        scrollToRow(y);
+                      }}
+                    >
+                      <HighlightFlashRow
+                        active={highlightedId === item.id}
+                        color={palette.primary}
+                        onDone={handleHighlightDone}
+                      >
+                        <List.Item
+                          title={item.name}
+                          titleStyle={{ color: palette.onSurfaceVariant }}
+                          description={item.notes || undefined}
+                          onPress={() => setWantedSheetItem(item)}
+                          left={(props) => (
+                            <>
+                              {leftHanded && haveIt}
+                              <View style={props.style}>
+                                <View style={[styles.dashedDot, { borderColor: palette.onSurfaceVariant }]} />
+                              </View>
+                            </>
+                          )}
+                          right={leftHanded ? undefined : () => haveIt}
+                        />
+                      </HighlightFlashRow>
+                      <Divider />
+                    </View>
+                  );
+                })}
                 <View style={{ backgroundColor: palette.surface }}>
                   <List.Item
                     title={t("kit.add_missing")}
@@ -572,11 +585,15 @@ export default function KitScreen() {
           label={t(`kit.switch_${calendarSeason}`)}
           accessibilityLabel={t(`kit.switch_${calendarSeason}`)}
           extended={switchExtended}
-          animateFrom="right"
+          animateFrom={leftHanded ? "left" : "right"}
           iconMode="static"
           color={palette.onKitAction}
           onPress={handleSeasonSwitch}
-          style={[styles.seasonSwitch, { backgroundColor: palette.kitAction, bottom: insets.bottom + 16 }]}
+          style={[
+            styles.seasonSwitch,
+            leftHanded ? styles.switchLeft : styles.switchRight,
+            { backgroundColor: palette.kitAction, bottom: insets.bottom + 16 },
+          ]}
         />
       )}
 
@@ -618,6 +635,7 @@ const styles = StyleSheet.create({
   bannerRow: { flexDirection: "row", gap: 10, alignItems: "flex-start" },
   bannerText: { flex: 1 },
   bannerAction: { alignSelf: "flex-end" },
+  bannerActionLeft: { alignSelf: "flex-start" },
   sectionHeader: {
     flexDirection: "row",
     alignItems: "center",
@@ -628,9 +646,11 @@ const styles = StyleSheet.create({
     paddingBottom: 4,
     minHeight: 44,
   },
+  sectionHeaderLeft: { flexDirection: "row-reverse", paddingLeft: 8, paddingRight: 16 },
   sectionTitle: { flex: 1 },
   groupEmpty: { paddingHorizontal: 16, paddingVertical: 12 },
   rowButton: { alignSelf: "center" },
+  rowButtonLeft: { alignSelf: "center", marginLeft: 16 },
   dashedDot: {
     width: 18,
     height: 18,
@@ -656,5 +676,7 @@ const styles = StyleSheet.create({
   emptyIcon: { width: 96, height: 96, borderRadius: 48, alignItems: "center", justifyContent: "center" },
   emptyText: { textAlign: "center" },
   emptyButton: { alignSelf: "stretch" },
-  seasonSwitch: { position: "absolute", right: 16 },
+  seasonSwitch: { position: "absolute" },
+  switchRight: { right: 16 },
+  switchLeft: { left: 16 },
 });

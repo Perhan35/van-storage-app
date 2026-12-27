@@ -34,7 +34,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { APP_LANGUAGES, LANGUAGE_LABELS, LanguagePreference } from "../src/i18n";
 import { useAppTheme } from "../src/theme/useAppTheme";
-import { AddMenuPreview, HeaderIconsPreview, MenuHeaderPreview, ZoneColorPreview } from "../src/components/AppearancePreviews";
+import { AddMenuPreview, HandPreview, HeaderIconsPreview, MenuHeaderPreview, ZoneColorPreview } from "../src/components/AppearancePreviews";
 import { LOANS_SUPPORTED } from "../src/loan/transport";
 import { LoanSheets } from "../src/components/loans/LoanSheets";
 import { BORROWED_ICON, LENT_ICON, LOANS_ICON, TO_REVIEW_ICON } from "../src/components/loans/LoanUI";
@@ -170,6 +170,9 @@ export default function SettingsScreen() {
   const addMenuLayout = useAppStore((s) => s.addMenuLayout);
   const setAddMenuLayout = useAppStore((s) => s.setAddMenuLayout);
   const reloadAddMenuLayout = useAppStore((s) => s.reloadAddMenuLayout);
+  const leftHanded = useAppStore((s) => s.leftHanded);
+  const setLeftHanded = useAppStore((s) => s.setLeftHanded);
+  const reloadLeftHanded = useAppStore((s) => s.reloadLeftHanded);
   const pinnedHeaderIcons = useAppStore((s) => s.pinnedHeaderIcons);
   const setPinnedHeaderIcons = useAppStore((s) => s.setPinnedHeaderIcons);
   const reloadPinnedHeaderIcons = useAppStore((s) => s.reloadPinnedHeaderIcons);
@@ -482,6 +485,7 @@ export default function SettingsScreen() {
     await step(reloadShowMenuHeader);
     await step(reloadZoneColorFullScreen);
     await step(reloadAddMenuLayout);
+    await step(reloadLeftHanded);
     await step(reloadPinnedHeaderIcons);
     await step(reloadSeasonMode);
     await step(reloadRemindersEnabled);
@@ -925,6 +929,20 @@ export default function SettingsScreen() {
               { value: "dark", label: t("settings.theme_dark"), icon: "weather-night" },
             ]}
           />
+          <View style={[styles.switchRow, styles.switchRowSpaced]}>
+            <Text variant="bodyMedium" style={styles.switchLabel}>
+              {t("settings.left_handed_label")}
+            </Text>
+            <Switch
+              value={leftHanded}
+              onValueChange={setLeftHanded}
+              accessibilityLabel={t("settings.left_handed_label")}
+            />
+          </View>
+          <Text variant="bodySmall" style={{ color: palette.onSurfaceVariant }}>
+            {t("settings.left_handed_hint")}
+          </Text>
+          <HandPreview leftHanded={leftHanded} />
           <View style={[styles.switchRow, styles.switchRowSpaced]}>
             <Text variant="bodyMedium" style={styles.switchLabel}>
               {t("settings.menu_header_label")}

@@ -103,6 +103,8 @@
   "settings.theme_auto": "Auto",
   "settings.theme_light": "Clair",
   "settings.theme_dark": "Sombre",
+  "settings.left_handed_label": "Mode gaucher",
+  "settings.left_handed_hint": "Met le bouton + et les autres boutons à gauche, près du pouce.",
   "settings.menu_header_label": "Nom en haut du menu",
   "settings.menu_header_hint": "Quand vous ouvrez le menu d'un objet (⋮) ou d'un lieu (appui long), son nom s'affiche en haut.",
   "settings.zone_color_full_screen_label": "Fond coloré dans les zones",

@@ -15,6 +15,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { Icon, IconButton, List, Text } from "react-native-paper";
 import { useTranslation } from "react-i18next";
+import { useAppStore } from "../store/useAppStore";
 import { useAppTheme } from "../theme/useAppTheme";
 import { Tag } from "../db/database";
 import { OutOfVanItem, parentPath } from "../db/repository";
@@ -90,8 +91,18 @@ function OutOfVanRowInner({
 }: Props) {
   const { t } = useTranslation();
   const { palette } = useAppTheme();
+  const leftHanded = useAppStore((s) => s.leftHanded);
   const reducedMotion = useReducedMotion();
   const seasonIcon = seasonIconName(item.season);
+  const putBackButton = (
+    <IconButton
+      icon={item.location_icon}
+      size={24}
+      onPress={() => onPutBack(item)}
+      style={leftHanded ? styles.putBackButtonLeft : styles.putBackButton}
+      accessibilityLabel={t("zone.put_back")}
+    />
+  );
 
   return (
     <Animated.View
@@ -147,25 +158,20 @@ function OutOfVanRowInner({
           // and the put-back button hugs the right edge: both leave the
           // title and the place more room.
           left={(props) => (
-            <View style={[props.style, styles.itemIcons]}>
-              <Icon source="export" size={24} color={palette.danger} />
-              {seasonIcon && (
-                // Same size as the exit icon: a smaller one, centered under
-                // it, started further right and looked out of line.
-                <SeasonBadge season={item.season} size={24} />
-              )}
-            </View>
+            <>
+              {leftHanded && putBackButton}
+              <View style={[props.style, styles.itemIcons, leftHanded && styles.afterButton]}>
+                <Icon source="export" size={24} color={palette.danger} />
+                {seasonIcon && (
+                  // Same size as the exit icon: a smaller one, centered under
+                  // it, started further right and looked out of line.
+                  <SeasonBadge season={item.season} size={24} />
+                )}
+              </View>
+            </>
           )}
-          right={() => (
-            <IconButton
-              icon={item.location_icon}
-              size={24}
-              onPress={() => onPutBack(item)}
-              style={styles.putBackButton}
-              accessibilityLabel={t("zone.put_back")}
-            />
-          )}
-          style={styles.listItem}
+          right={leftHanded ? undefined : () => putBackButton}
+          style={leftHanded ? undefined : styles.listItem}
         />
       </ReanimatedSwipeable>
     </Animated.View>
@@ -183,6 +189,9 @@ const styles = StyleSheet.create({
   // margin: trimmed, as in the zone list (ItemRow).
   listItem: { paddingRight: 4 },
   putBackButton: { marginRight: 0 },
+  putBackButtonLeft: { marginLeft: 4, marginRight: 0 },
+  // The button in front of it already keeps it off the edge.
+  afterButton: { marginLeft: 4 },
   swipeAction: {
     width: ACTION_WIDTH,
     justifyContent: "center",

@@ -56,6 +56,7 @@ export function GroceriesScan({ zones, locationId, active, onPending, onDone }: 
   const { palette } = useAppTheme();
   const insets = useSafeAreaInsets();
   const addItem = useAppStore((s) => s.addItem);
+  const leftHanded = useAppStore((s) => s.leftHanded);
   const purchaseItem = useAppStore((s) => s.purchaseItem);
   const [list, setList] = useState<Bought[]>([]);
   // The zone of every new product that wasn't given its own.
@@ -216,7 +217,7 @@ export function GroceriesScan({ zones, locationId, active, onPending, onDone }: 
                     const place = b.item ? placeOfItem(b.item, several) : zone?.name;
                     return (
                       <View key={b.key}>
-                        <View style={styles.row}>
+                        <View style={[styles.row, leftHanded && styles.rowLeft]}>
                           <Pressable
                             accessibilityRole="button"
                             accessibilityLabel={[b.name || t("groceries.name"), place]
@@ -372,6 +373,8 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   content: { padding: 16, paddingTop: 0, gap: 12 },
   row: { flexDirection: "row", alignItems: "center", paddingLeft: 16, paddingRight: 4, minHeight: 64 },
+  // Left-handed mode: the − + first.
+  rowLeft: { flexDirection: "row-reverse", paddingLeft: 4, paddingRight: 16 },
   text: { flex: 1, minHeight: 48, justifyContent: "center", gap: 2, paddingVertical: 8 },
   name: { fontSize: 17, lineHeight: 22, fontWeight: "600" },
   zone: { flexDirection: "row", alignItems: "center", gap: 6 },

@@ -17,6 +17,7 @@ import Animated, {
 import { Icon } from "react-native-paper";
 import { useTranslation } from "react-i18next";
 import { Tag } from "../db/database";
+import { useAppStore } from "../store/useAppStore";
 import { useAppTheme } from "../theme/useAppTheme";
 import { triggerLightHaptic } from "../utils/haptics";
 import { TagDisc } from "./TagDisc";
@@ -180,6 +181,7 @@ function TagRow({
 }) {
   const { t } = useTranslation();
   const { palette } = useAppTheme();
+  const leftHanded = useAppStore((s) => s.leftHanded);
   const reducedMotion = useReducedMotion();
   const { id } = tag;
 
@@ -225,13 +227,20 @@ function TagRow({
   });
 
   return (
-    <Animated.View style={[styles.row, { height, borderTopColor: palette.sheetLine }, style]}>
+    <Animated.View
+      style={[
+        styles.row,
+        leftHanded && styles.rowLeft,
+        { height, borderTopColor: palette.sheetLine },
+        style,
+      ]}
+    >
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${tag.name}, ${t("nav.item_count", { count: itemCount })}`}
         accessibilityHint={t("zone.edit")}
         onPress={onPress}
-        style={styles.main}
+        style={[styles.main, leftHanded && styles.mainLeft]}
       >
         <TagDisc tag={tag} size={32} />
         <Text numberOfLines={1} style={[styles.name, { color: palette.onSurface }]}>
@@ -278,6 +287,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     borderTopWidth: 1,
   },
+  // Left-handed mode: the handle comes first.
+  rowLeft: { flexDirection: "row-reverse" },
+  mainLeft: { paddingLeft: 0, paddingRight: 16 },
   main: {
     flex: 1,
     alignSelf: "stretch",

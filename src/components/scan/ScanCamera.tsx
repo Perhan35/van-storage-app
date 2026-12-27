@@ -5,6 +5,7 @@ import { Icon } from "react-native-paper";
 import { BarcodeType, CameraView, useCameraPermissions } from "expo-camera";
 import { useKeepAwake } from "expo-keep-awake";
 import { useTranslation } from "react-i18next";
+import { useAppStore } from "../../store/useAppStore";
 import { useAppTheme } from "../../theme/useAppTheme";
 import { BigButton } from "../sheets/base/SheetUI";
 
@@ -30,6 +31,7 @@ type Props = {
 export function ScanCamera({ types, label, askText, deniedText, lamp, wide, paused, onRead }: Props) {
   const { t } = useTranslation();
   const { palette } = useAppTheme();
+  const leftHanded = useAppStore((s) => s.leftHanded);
   const [permission, request] = useCameraPermissions();
   const [lit, setLit] = useState(false);
   // When each code was last seen. One is reported many times a second, in turn
@@ -91,7 +93,7 @@ export function ScanCamera({ types, label, askText, deniedText, lamp, wide, paus
           accessibilityLabel={t("scan.lamp")}
           accessibilityState={{ checked: lit }}
           onPress={() => setLit(!lit)}
-          style={[styles.lamp, lit && styles.lampOn]}
+          style={[styles.lamp, leftHanded ? styles.lampLeft : styles.lampRight, lit && styles.lampOn]}
         >
           <Icon source={lit ? "flashlight" : "flashlight-off"} size={24} color={lit ? "#000000" : "#FFFFFF"} />
         </Pressable>
@@ -126,7 +128,6 @@ const styles = StyleSheet.create({
   corner: { position: "absolute", width: 36, height: 36, borderColor: "#FFB300" },
   lamp: {
     position: "absolute",
-    right: 12,
     bottom: 12,
     width: 48,
     height: 48,
@@ -135,6 +136,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: "rgba(0, 0, 0, 0.55)",
   },
+  lampRight: { right: 12 },
+  lampLeft: { left: 12 },
   lampOn: { backgroundColor: "#FFB300" },
   ask: { borderRadius: 18, padding: 20, gap: 14, alignItems: "center" },
   askText: { fontSize: 16, lineHeight: 22, textAlign: "center" },

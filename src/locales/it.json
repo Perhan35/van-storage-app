@@ -103,6 +103,8 @@
   "settings.theme_auto": "Auto",
   "settings.theme_light": "Chiaro",
   "settings.theme_dark": "Scuro",
+  "settings.left_handed_label": "Modalità per mancini",
+  "settings.left_handed_hint": "Mette il pulsante + e gli altri pulsanti a sinistra, vicino al pollice.",
   "settings.menu_header_label": "Nome in cima al menu",
   "settings.menu_header_hint": "Quando apri il menu di un oggetto (⋮) o di un luogo (pressione prolungata), il suo nome appare in alto.",
   "settings.zone_color_full_screen_label": "Sfondo colorato nelle zone",

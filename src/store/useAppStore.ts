@@ -164,6 +164,8 @@ type AppState = {
   zoneColorFullScreen: boolean;
   // What the map's "+" opens into: a titled list, or a bar of big buttons.
   addMenuLayout: AddMenuLayout;
+  // Buttons go to the left edge, within reach of a left thumb.
+  leftHanded: boolean;
   // Which icons stay in the map header when a long location name folds the
   // others behind ⋮.
   pinnedHeaderIcons: PinnableHeaderIcon[];
@@ -263,6 +265,8 @@ type AppState = {
   reloadZoneColorFullScreen: () => Promise<void>;
   setAddMenuLayout: (layout: AddMenuLayout) => Promise<void>;
   reloadAddMenuLayout: () => Promise<void>;
+  setLeftHanded: (on: boolean) => Promise<void>;
+  reloadLeftHanded: () => Promise<void>;
   setPinnedHeaderIcons: (icons: PinnableHeaderIcon[]) => Promise<void>;
   reloadPinnedHeaderIcons: () => Promise<void>;
   setHeaderIconsFolded: (folded: boolean) => void;
@@ -454,6 +458,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   showMenuHeader: true,
   zoneColorFullScreen: true,
   addMenuLayout: "list",
+  leftHanded: false,
   pinnedHeaderIcons: [],
   headerIconsFolded: false,
   headerIconsOpen: false,
@@ -495,6 +500,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         await get().reloadShowMenuHeader();
         await get().reloadZoneColorFullScreen();
         await get().reloadAddMenuLayout();
+        await get().reloadLeftHanded();
         await get().reloadPinnedHeaderIcons();
         await get().reloadSeasonMode();
         await get().reloadRemindersEnabled();
@@ -820,6 +826,16 @@ export const useAppStore = create<AppState>((set, get) => ({
   reloadAddMenuLayout: async () => {
     const stored = await getPreference("addMenuLayout");
     set({ addMenuLayout: stored === "bar" ? "bar" : "list" });
+  },
+
+  setLeftHanded: async (on) => {
+    set({ leftHanded: on });
+    await setPreference("leftHanded", on ? "on" : "off");
+  },
+
+  reloadLeftHanded: async () => {
+    const stored = await getPreference("leftHanded");
+    set({ leftHanded: stored === "on" });
   },
 
   setPinnedHeaderIcons: async (icons) => {

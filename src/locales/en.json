@@ -103,6 +103,8 @@
   "settings.theme_auto": "Auto",
   "settings.theme_light": "Light",
   "settings.theme_dark": "Dark",
+  "settings.left_handed_label": "Left-handed mode",
+  "settings.left_handed_hint": "Puts the + button and the other buttons on the left, close to your thumb.",
   "settings.menu_header_label": "Name at the top of menus",
   "settings.menu_header_hint": "When you open the menu of an item (⋮) or a location (long press), its name is shown at the top.",
   "settings.zone_color_full_screen_label": "Colored background in zones",

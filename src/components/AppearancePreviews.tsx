@@ -138,6 +138,32 @@ export function ZoneColorPreview({ fullScreen }: { fullScreen: boolean }) {
   );
 }
 
+// The bottom of a phone, with the "+" on the side of the thumb.
+export function HandPreview({ leftHanded }: { leftHanded: boolean }) {
+  const { palette } = useAppTheme();
+  return (
+    <PreviewFrame>
+      <View
+        style={[
+          styles.phone,
+          { backgroundColor: palette.background, borderColor: hexToRgba(palette.onSurface, 0.3) },
+        ]}
+      >
+        <View style={[styles.phoneBar, { backgroundColor: palette.headerBackground }]} />
+        <View
+          style={[
+            styles.phoneAdd,
+            leftHanded ? { left: 10 } : { right: 10 },
+            { backgroundColor: palette.addFillPlain, borderColor: palette.addRim },
+          ]}
+        >
+          <Icon source="plus" size={20} color="#FFFFFF" />
+        </View>
+      </View>
+    </PreviewFrame>
+  );
+}
+
 // Mirrors the menu the map's "+" grows into.
 export function AddMenuPreview({ layout }: { layout: AddMenuLayout }) {
   const { palette } = useAppTheme();
@@ -261,6 +287,28 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   frameShort: { height: 84 },
+  phone: {
+    alignSelf: "center",
+    width: 150,
+    height: 146,
+    marginTop: 14,
+    borderWidth: 2,
+    borderBottomWidth: 0,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    overflow: "hidden",
+  },
+  phoneBar: { height: 26 },
+  phoneAdd: {
+    position: "absolute",
+    bottom: 12,
+    width: 36,
+    height: 36,
+    borderWidth: 1.5,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   mapBar: {
     width: 240,
     flexDirection: "row",

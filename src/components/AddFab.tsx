@@ -24,6 +24,7 @@ import {
 import { Icon } from "react-native-paper";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
+import { useAppStore } from "../store/useAppStore";
 import type { AddMenuLayout } from "../store/useAppStore";
 import type { Palette } from "../theme/palette";
 import { useAppTheme } from "../theme/useAppTheme";
@@ -80,9 +81,10 @@ function glow(color: string): string {
 
 function useCorner(): ViewStyle {
   const insets = useSafeAreaInsets();
+  const leftHanded = useAppStore((s) => s.leftHanded);
   return {
     position: "absolute",
-    right: insets.right + EDGE_MARGIN,
+    ...(leftHanded ? { left: insets.left + EDGE_MARGIN } : { right: insets.right + EDGE_MARGIN }),
     bottom: insets.bottom + EDGE_MARGIN,
   };
 }
@@ -144,6 +146,7 @@ export function AddMenu({ open, onOpenChange, layout, actions }: AddMenuProps) {
   const { width: windowWidth } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const corner = useCorner();
+  const leftHanded = useAppStore((s) => s.leftHanded);
   const close = useCallback(() => onOpenChange(false), [onOpenChange]);
 
   const maxWidth =
@@ -228,7 +231,12 @@ export function AddMenu({ open, onOpenChange, layout, actions }: AddMenuProps) {
 
           {/* Always there, so its size is known before the first opening. */}
           <Animated.View
-            style={[styles.menu, { width: maxWidth }, openStyle]}
+            style={[
+              styles.menu,
+              leftHanded ? styles.menuLeft : styles.menuRight,
+              { width: maxWidth },
+              openStyle,
+            ]}
             pointerEvents={open ? "box-none" : "none"}
             accessibilityElementsHidden={!open}
             importantForAccessibility={open ? "auto" : "no-hide-descendants"}
@@ -292,7 +300,7 @@ export function AddMenu({ open, onOpenChange, layout, actions }: AddMenuProps) {
           </Animated.View>
 
           <Animated.View
-            style={[styles.plus, closedStyle]}
+            style={[styles.plus, leftHanded ? styles.plusLeft : styles.plusRight, closedStyle]}
             pointerEvents={open ? "none" : "auto"}
             accessibilityElementsHidden={open}
             importantForAccessibility={open ? "no-hide-descendants" : "auto"}
@@ -328,15 +336,19 @@ const styles = StyleSheet.create({
   pressed: { backgroundColor: "rgba(255, 255, 255, 0.2)" },
   // Apart from the view that carries the glow, which clipping would cut off.
   clip: { ...StyleSheet.absoluteFill, borderWidth: RIM_WIDTH, overflow: "hidden" },
-  // Both held by the bottom right corner, the one that stays put.
+  // Both held by the bottom corner that stays put: the right one, or the left
+  // one in left-handed mode.
   plus: {
     position: "absolute",
-    right: 0,
     bottom: 0,
     width: BUTTON_SIZE - RIM_WIDTH * 2,
     height: BUTTON_SIZE - RIM_WIDTH * 2,
   },
-  menu: { position: "absolute", right: 0, bottom: 0, alignItems: "flex-end" },
+  plusRight: { right: 0 },
+  plusLeft: { left: 0 },
+  menu: { position: "absolute", bottom: 0 },
+  menuRight: { right: 0, alignItems: "flex-end" },
+  menuLeft: { left: 0, alignItems: "flex-start" },
   list: { minWidth: 280, maxWidth: "100%", paddingVertical: 8 },
   title: {
     marginHorizontal: 20,

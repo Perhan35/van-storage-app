@@ -103,6 +103,8 @@
   "settings.theme_auto": "Auto",
   "settings.theme_light": "Claro",
   "settings.theme_dark": "Oscuro",
+  "settings.left_handed_label": "Modo para zurdos",
+  "settings.left_handed_hint": "Pone el botón + y los demás botones a la izquierda, cerca del pulgar.",
   "settings.menu_header_label": "Nombre en la parte superior del menú",
   "settings.menu_header_hint": "Al abrir el menú de un objeto (⋮) o de un lugar (pulsación larga), su nombre aparece arriba.",
   "settings.zone_color_full_screen_label": "Fondo de color en las zonas",

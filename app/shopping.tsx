@@ -33,6 +33,7 @@ export default function ShoppingScreen() {
   const insets = useSafeAreaInsets();
   const locations = useAppStore((s) => s.locations);
   const loans = useAppStore((s) => s.loans);
+  const leftHanded = useAppStore((s) => s.leftHanded);
   const seasonMode = useAppStore((s) => s.seasonMode);
   const itemTags = useAppStore((s) => s.itemTags);
   // Frozen at mount, like the season kit: opened from a location, the list
@@ -169,32 +170,38 @@ export default function ShoppingScreen() {
     description: string,
     onBuy: () => void,
     onDetails: () => void
-  ) => (
-    <View key={id} style={{ backgroundColor: palette.surface }}>
-      <List.Item
-        title={name}
-        titleNumberOfLines={2}
-        description={description}
-        onPress={onBuy}
-        accessibilityLabel={`${t("shop.mark_bought", { name })}. ${description}`}
-        left={(props) => (
-          <View style={props.style}>
-            <Icon source="circle-outline" size={26} color={palette.shopping} />
-          </View>
-        )}
-        right={() => (
-          <IconButton
-            icon="chevron-right"
-            accessibilityLabel={t("shop.show_item", { name })}
-            onPress={onDetails}
-            style={styles.details}
-          />
-        )}
-        style={styles.row}
+  ) => {
+    const details = (
+      <IconButton
+        icon="chevron-right"
+        accessibilityLabel={t("shop.show_item", { name })}
+        onPress={onDetails}
+        style={styles.details}
       />
-      <Divider />
-    </View>
-  );
+    );
+    return (
+      <View key={id} style={{ backgroundColor: palette.surface }}>
+        <List.Item
+          title={name}
+          titleNumberOfLines={2}
+          description={description}
+          onPress={onBuy}
+          accessibilityLabel={`${t("shop.mark_bought", { name })}. ${description}`}
+          left={(props) => (
+            <>
+              {leftHanded && details}
+              <View style={[props.style, leftHanded && styles.afterButton]}>
+                <Icon source="circle-outline" size={26} color={palette.shopping} />
+              </View>
+            </>
+          )}
+          right={leftHanded ? undefined : () => details}
+          style={leftHanded ? undefined : styles.row}
+        />
+        <Divider />
+      </View>
+    );
+  };
 
   const isEmpty = !!data && data.items.length === 0 && data.wanted.length === 0;
 
@@ -322,6 +329,8 @@ const styles = StyleSheet.create({
   },
   row: { paddingRight: 4 },
   details: { margin: 0, alignSelf: "center" },
+  // The button in front of it already keeps it off the edge.
+  afterButton: { marginLeft: 4 },
   add: { marginTop: 20 },
   putAway: { padding: 16, paddingBottom: 0 },
   empty: { alignItems: "center", gap: 16, paddingHorizontal: 32, paddingTop: 64, paddingBottom: 32 },

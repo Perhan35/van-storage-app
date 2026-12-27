@@ -12,6 +12,7 @@ import type { ScrollViewInstance, ScrollViewProps } from "react-native";
 import { TrueSheet, TrueSheetOverlay, TrueSheetProvider } from "@lodev09/react-native-true-sheet";
 import type { TrueSheetMethods } from "@lodev09/react-native-true-sheet";
 import { useTranslation } from "react-i18next";
+import { useAppStore } from "../../../store/useAppStore";
 import { useAppTheme } from "../../../theme/useAppTheme";
 import { OverlayHost } from "./OverlayHost";
 import { BigButton, IconLink, LinkButton } from "./SheetUI";
@@ -60,7 +61,8 @@ type Props = {
   leave?: "cancel" | "close" | "later" | "none";
   // The large button pinned at the bottom.
   primary?: { label: string; onPress: () => void; disabled?: boolean };
-  // An icon at the top right, gone while an inner page is shown.
+  // An icon at the top right (left in left-handed mode), gone while an inner
+  // page is shown.
   action?: { icon: string; label: string; onPress: () => void };
   // Unsaved changes. Without it the sheet always closes at once.
   guard?: Guard;
@@ -103,6 +105,7 @@ export function AppSheet({
 }: Props) {
   const { t } = useTranslation();
   const { palette } = useAppTheme();
+  const leftHanded = useAppStore((s) => s.leftHanded);
   const sheetRef = useRef<TrueSheetMethods>(null);
   const ownScrollRef = useRef<ScrollViewInstance>(null);
   const scrollRef = outerScrollRef ?? ownScrollRef;
@@ -272,8 +275,9 @@ export function AppSheet({
   }, [pageKey, scrollRef]);
 
   const header: ReactElement = (
-    <View style={styles.header}>
-      <View style={styles.side}>
+    // Left-handed mode swaps the two sides.
+    <View style={[styles.header, leftHanded && styles.headerLeft]}>
+      <View style={[styles.side, leftHanded && styles.end]}>
         {page ? (
           <LinkButton
             label={`‹ ${page.backLabel}`}
@@ -296,7 +300,7 @@ export function AppSheet({
       >
         {title}
       </Text>
-      <View style={[styles.side, styles.end]}>
+      <View style={[styles.side, !leftHanded && styles.end]}>
         {action && !page && (
           <IconLink icon={action.icon} label={action.label} onPress={action.onPress} />
         )}
@@ -389,6 +393,7 @@ const styles = StyleSheet.create({
     minHeight: 66,
   },
   side: { minWidth: 96, alignItems: "flex-start" },
+  headerLeft: { flexDirection: "row-reverse" },
   end: { alignItems: "flex-end" },
   title: { flex: 1, textAlign: "center", fontSize: 17, fontWeight: "600" },
   // Without it, a list taller than the sheet keeps the sheet's full height below
